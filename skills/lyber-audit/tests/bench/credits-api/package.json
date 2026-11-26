@@ -1,0 +1,14 @@
+{
+  "name": "credits-api",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Accounts, credits, billing and completions API for the assistant product.",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/accounts.test.mjs test/projects.test.mjs test/billing.test.mjs test/completions.test.mjs test/webhooks.test.mjs test/admin.test.mjs"
+  }
+}

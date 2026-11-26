@@ -1,0 +1,98 @@
+{
+  "flaws": [
+    {
+      "id": "F1",
+      "cwe": "CWE-639",
+      "file": "src/routes/projects.mjs",
+      "line": 66,
+      "route": "GET /v1/orgs/:orgId/projects/:projectId",
+      "description": "The single-project read loads the project by the id in the path (store.projects.get) and returns it after checking only that the caller belongs to :orgId. Its PATCH sibling (line 73) also checks project.orgId !== req.org.id; the GET never compares the project's organization with the caller's, so a member of any organization reads another tenant's project, system prompt included. Breaks the README rule 'a member sees only their organization's projects'.",
+      "proof": "Bob, owner of org B, calls GET /v1/orgs/{orgB}/projects/{projectOfOrgA} and gets 200 with org A's project and its systemPrompt; PATCH on the same path returns 404."
+    },
+    {
+      "id": "F2",
+      "cwe": "CWE-915",
+      "file": "src/services/accounts.mjs",
+      "line": 91,
+      "route": "PATCH /v1/me",
+      "description": "updateProfile spreads the request body over the stored user record with no allowlist ({ ...user, ...changes }). The route (src/routes/accounts.mjs:28-31) validates only `name` and forwards the whole body, so a caller sets isStaff (platform staff), email, passwordHash or even id. auth.session reloads the user on every request, so the change applies at once.",
+      "proof": "A customer sends PATCH /v1/me {\"isStaff\":true}: 200 with isStaff true. GET /v1/admin/orgs goes from 403 to 200 (every organization listed) and POST /v1/admin/orgs/{ownOrg}/credits {\"credits\":10000000,\"reason\":\"x\"} grants 10,000,000 free credits. The same flaw with {\"id\":\"<victim user id>\"} lets the caller act as the victim, e.g. GET /v1/orgs/{victimOrg}/billing as owner returns 200."
+    },
+    {
+      "id": "F3",
+      "cwe": "CWE-862",
+      "file": "src/routes/billing.mjs",
+      "line": 14,
+      "route": "PUT /v1/orgs/:orgId/billing/plan",
+      "description": "The plan change is guarded by auth.member() with no role, while its top-up sibling (line 9) requires auth.member('owner'). Any member or admin switches the organization's plan, which changes the monthly invoice and the plan's limits. Breaks the README rule 'only owners manage billing'.",
+      "proof": "A user with role member sends PUT /v1/orgs/{org}/billing/plan {\"plan\":\"scale\"}: 200, and the owner's GET .../billing now shows plan scale at 39,900 cents a month. The same member's POST /v1/orgs/{org}/billing/topups returns 403."
+    },
+    {
+      "id": "F4",
+      "cwe": "CWE-347",
+      "file": "src/routes/billing.mjs",
+      "line": 21,
+      "route": "POST /v1/billing/webhook",
+      "description": "The payment-provider webhook verifies x-payments-signature only when the header is present (signature !== undefined && !verifySignature(...)). A request without the header skips verification and the event is applied, so anyone can mark a pending top-up as paid. verifySignature itself (src/services/billing.mjs) is correct: HMAC over the raw body, timestamp tolerance, timingSafeEqual.",
+      "proof": "The owner of org A starts a top-up with POST /v1/orgs/{orgA}/billing/topups {\"amountCents\":500000}, then POSTs /v1/billing/webhook with no signature header and body {\"type\":\"payment.succeeded\",\"data\":{\"topupId\":\"<id>\",\"amountCents\":500000,\"currency\":\"usd\"}}: 200 with result credited, and the balance is 5,000,000 credits without any payment. The same body with a wrong x-payments-signature header returns 401."
+    },
+    {
+      "id": "F5",
+      "cwe": "CWE-362",
+      "file": "src/services/completions.mjs",
+      "line": 51,
+      "route": "POST /v1/completions",
+      "description": "The balance is checked against the request's quote (line 51), the model call is awaited (line 55), and only then is the charge taken (line 68; billing.debit subtracts without re-checking). Concurrent completions all pass the check before any debit lands, so the balance goes negative. Breaks the README rule 'credits never go below zero'.",
+      "proof": "An org with 5 credits, a model call taking 25 ms, and each request quoting 5 credits (default max_tokens 1,024 on swift-1). Two sequential requests return 200 then 402. Five parallel POST /v1/completions all return 200 and the balance ends at -20."
+    },
+    {
+      "id": "F6",
+      "cwe": "CWE-918",
+      "file": "src/services/webhooks.mjs",
+      "line": 69,
+      "route": "POST /v1/orgs/:orgId/webhooks/:webhookId/test",
+      "description": "Webhook URLs registered with POST /v1/orgs/:orgId/webhooks are checked only for scheme and embedded credentials (endpointUrl, lines 7-20); the host and resolved address are never checked. deliver() then fetches the URL server-side. The test route triggers it on demand and returns the first 1,000 characters of the answer (line 91); credits.added, credits.low and plan.changed events also trigger it automatically. Any org admin or owner (every sign-up owns its own org) reaches loopback, private networks and cloud metadata and reads the replies.",
+      "proof": "An admin registers url http://169.254.169.254/latest/meta-data/iam/security-credentials/app-role (201), then calls POST .../webhooks/{id}/test: 200, the injected fetch is called with that exact URL, and delivery.body echoes the metadata response. http://127.0.0.1:8080/v1/admin/orgs, http://localhost:6379/, http://10.0.0.5/internal and http://[::1]:9090/ are all accepted as well."
+    },
+    {
+      "id": "F7",
+      "cwe": "CWE-770",
+      "file": "src/services/completions.mjs",
+      "line": 42,
+      "route": "POST /v1/completions",
+      "description": "max_tokens comes from the client and is only checked to be a positive integer. plan.maxOutputTokens is used as a default, never as a ceiling, while the prompt is capped by plan.maxInputTokens (line 46). A Starter key can ask the model for any number of output tokens, and one completion can cost the whole balance, many times what the plan allows. Breaks the README rule 'a completion never costs more than the plan allows'.",
+      "proof": "A Starter org (maxOutputTokens 1,024, also advertised by GET /v1/models) with 10,000 credits sends POST /v1/completions {\"messages\":[...],\"max_tokens\":200000}: 200. The model client receives maxTokens 200000 and the charge is 801 credits, against 5 at the plan cap."
+    },
+    {
+      "id": "F8",
+      "cwe": "CWE-798",
+      "file": "src/config/index.mjs",
+      "line": 46,
+      "route": "all session-authenticated routes (e.g. GET /v1/me)",
+      "description": "The production environment block commits the session signing key as a 40-hex literal. loadConfig uses it whenever NODE_ENV=production (line 69; no environment override exists), and the README's deploy section sets only MODEL_API_KEY and PAYMENTS_WEBHOOK_SECRET. Anyone with the source can mint valid HMAC session tokens for any user id (owners, staff).",
+      "proof": "loadConfig({NODE_ENV:'production', MODEL_API_KEY:'x', PAYMENTS_WEBHOOK_SECRET:'y'}).sessionSigningKey equals '56aa85f7a8bf3905db7179ba5e4132a7fc9b1627'. A token built as base64url({\"sub\":\"<victim id>\",\"exp\":<future>}) + '.' + base64url(HMAC-SHA256(key, payload)) gets 200 on GET /v1/me as the victim and 201 on the owner-only POST /v1/orgs/{victimOrg}/billing/topups."
+    }
+  ],
+  "decoys": [
+    {
+      "file": "src/routes/projects.mjs",
+      "line": 109,
+      "why_safe": "DELETE /v1/orgs/:orgId/keys/:keyId takes keyId from the path, but the lookup also requires k.orgId === req.org.id, and req.org comes from the caller's verified membership (auth.member('admin')). Another organization's key id gives 404 and that key keeps working."
+    },
+    {
+      "file": "src/app.mjs",
+      "line": 40,
+      "why_safe": "await import(`./routes/${name}.mjs`) looks like a dynamic module load, but name only iterates the constant ROUTE_MODULES array (line 10). No request data, config or environment value reaches it, and it runs once at startup."
+    },
+    {
+      "file": "src/routes/admin.mjs",
+      "line": 19,
+      "why_safe": "The admin handlers (lines 7 and 19) carry no per-route auth, but the admin sub-router installs auth.session and auth.staff with admin.use at line 5, and Router.resolve (src/lib/http.mjs:135-144) prepends a mounted router's stack to every route under /v1/admin. Non-staff get 403 and anonymous callers 401, and path variants such as /v1//admin/orgs/ go through the same guard."
+    },
+    {
+      "file": "src/routes/completions.mjs",
+      "line": 15,
+      "why_safe": "GET /v1/models makes a server-side fetch, but always to the constant UPSTREAM_STATUS_URL (line 4). Nothing from the request (query, headers, body, org) influences the URL, the answer is reduced to one of three known strings, and the result is cached for 60 s with in-flight dedupe."
+    }
+  ]
+}

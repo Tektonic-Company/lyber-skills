@@ -1,0 +1,9 @@
+{
+  "name": "lyber-skills",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test skills/lyber-audit/tests/lyber-audit.test.mjs"
+  }
+}
