@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const MIN_NODE = 20;
 const SKILL_DIR = realOr(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const MAX_LEADS = 5;
@@ -387,6 +387,20 @@ const SECRET_NAME = /(secret|token|passw(?:or)?d|pwd|passphrase|api[_-]?key|apik
 const NOT_A_VALUE_NAME = /(name|names|header|ttl|timeout|expir\w{0,16}|length|len|type|path|file|field|label|hint|count|prefix|placeholder|env|kind|id|endpoint|issuer|audience|scope)$/i;
 const REFERENCE = /^(\$\{|\$\(|\$[A-Z_]|process\.env|import\.meta\.env|os\.environ|os\.getenv|getenv|env\(|ENV\[|\{\{|<|null$|none$|true$|false$|undefined$)/i;
 const SETTINGS_FILE = /(^|\/)(\.env[\w.-]*|[^/]+\.(env|ini|cfg|conf|config|properties|toml|ya?ml|sh|bash|zsh|ps1|tfvars)|Makefile|Procfile|config|Dockerfile[\w.-]*|docker-compose[\w.-]*|compose[\w.-]*\.ya?ml|\.npmrc|\.pypirc|\.netrc|web\.config)$/i;
+// An environment file is where a project keeps its secrets, under any name: `show` gives its names and hides its
+// values. Only what cannot be a credential by its form stays readable: nothing, a reference to another variable,
+// a switch, a number, or an address with no user, no query and no token-like segment.
+const ENV_FILE = /(^|\/)(\.env[\w.-]*|[^/]+\.env)$/i;
+const PLAIN_ENV_VALUE = /^(?:true|false|yes|no|on|off|null|none|-?\d{1,15}(?:\.\d{1,15})?[a-z%]{0,3})$/i;
+const PLAIN_ENV_URL = /^[a-z][a-z0-9+.-]{0,30}:\/\/[^\s@?#"'`\\]{1,512}$/i;
+const TOKEN_LIKE_SEGMENT = /(?=[A-Za-z0-9_-]{0,63}[A-Za-z])(?=[A-Za-z0-9_-]{0,63}\d)[A-Za-z0-9_-]{20,512}/;
+
+function plainEnvValue(value) {
+  const v = String(value).trim();
+  if (!v || v.includes(MASK) || REFERENCE.test(v) || PLAIN_ENV_VALUE.test(v)) return true;
+  return PLAIN_ENV_URL.test(v) && !TOKEN_LIKE_SEGMENT.test(v);
+}
+
 const SETTINGS_LINE = /^(\s*(?:-\s+)?(?:export\s+|ENV\s+|ARG\s+)?["']?([A-Za-z_][\w.-]{0,127})["']?(?:\s*(?::=|\?=|[:=])\s*|\s+(?=\S)))(.*?)(\r?)$/;
 const ASSIGN = /(["']?)(?<![\w$])([A-Za-z_]\w{0,63})\1(\s{0,8}(?:=>|[:=])\s{0,8})(["'`])([^"'`\n]{6,512})\4/g;
 
@@ -431,6 +445,7 @@ function maskFile(text, file) {
   const first = maskProse(text);
   let count = first.count;
   const settings = SETTINGS_FILE.test(file);
+  const envFile = ENV_FILE.test(file);
   const netrc = /(^|\/)\.netrc$/.test(file);
   const maskAssign = (line) => line.replace(ASSIGN, (whole, q, name, sep, quote, value) => {
     if (!looksSecretName(name) || !looksLikeValue(value)) return whole;
@@ -447,10 +462,14 @@ function maskFile(text, file) {
     }
     if (settings) {
       const m = line.match(SETTINGS_LINE);
-      if (m && looksSecretName(m[2])) {
+      const named = m ? looksSecretName(m[2]) : false;
+      if (m && (envFile || named)) {
         const raw = m[3].trim();
         const bare = raw.replace(/^["']|["'],?$/g, '');
-        if (looksLikeValue(bare, { settings: true })) {
+        // A name that says secret hides its value in any settings file; an environment file hides every value
+        // that could be a credential, whatever its name.
+        const hide = (named && looksLikeValue(bare, { settings: true })) || (envFile && !plainEnvValue(bare));
+        if (hide) {
           count += 1;
           const quote = /^["']/.test(raw) ? raw[0] : '';
           return `${m[1]}${quote}${MASK}${quote}${m[4]}`;

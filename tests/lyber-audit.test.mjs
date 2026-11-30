@@ -293,6 +293,28 @@ test('show masks the settings formats teams actually commit', (t) => {
   }
   put(dir, '.env', 'TOKEN_ENDPOINT=https://oauth2.example.com/token\nPORT=3000\n');
   assert.match(run(dir, 'show', '.env').out, /TOKEN_ENDPOINT=https:\/\/oauth2\.example\.com\/token/, 'an ordinary URL stays readable');
+  // An environment file gives its names and hides its values, whatever the names are.
+  const env = [
+    'ADMIN=hunter22-bare', 'export BACKUP_USER="plain words no name gives away"', 'NODE_ENV=production',
+    'CALLBACK=https://app.example.com/cb?state=opaque-value-1', 'HOOK=https://hooks.example.com/in/a1B2c3D4e5F6g7H8i9J0k1L2',
+    'DEBUG=true', 'RATE=1.5', 'TIMEOUT=30s', 'API_BASE=https://api.example.com/v1', 'REGION_REF=${AWS_REGION}', 'EMPTY=', 'HINT=<your key>',
+  ].join('\n') + '\n';
+  for (const file of ['.env', '.env.production', 'config/app.env', '.envrc']) {
+    put(dir, file, env);
+    const shown = run(dir, 'show', file);
+    assert.equal(shown.code, 0, shown.err);
+    for (const hidden of ['hunter22-bare', 'plain words', 'production', 'opaque-value-1', 'a1B2c3D4e5F6g7H8i9J0k1L2']) {
+      assert.ok(!shown.out.includes(hidden), `${file} still shows ${hidden}: ${shown.out}`);
+    }
+    for (const name of ['ADMIN=', 'BACKUP_USER=', 'NODE_ENV=', 'CALLBACK=', 'HOOK=']) assert.ok(shown.out.includes(name), `${file} keeps the name ${name}`);
+    for (const kept of ['DEBUG=true', 'RATE=1.5', 'TIMEOUT=30s', 'API_BASE=https://api.example.com/v1', 'REGION_REF=${AWS_REGION}', 'EMPTY=', 'HINT=<your key>']) {
+      assert.ok(shown.out.includes(kept), `${file} keeps ${kept}: ${shown.out}`);
+    }
+    assert.match(shown.err, /masked/);
+  }
+  // Other settings files still read by name: what a deployment is set to is part of the review.
+  put(dir, 'config/app.yml', 'mode: production\nadmin: hunter22-bare\n');
+  assert.match(run(dir, 'show', 'config/app.yml').out, /mode: production/);
   put(dir, 'src/copy.json', '{ "password_reset": "Reset your password" }\n');
   assert.match(run(dir, 'show', 'src/copy.json').out, /Reset your password/, 'interface copy stays readable');
   const lines = run(dir, 'show', 'server.mjs', '--lines', '2-3');

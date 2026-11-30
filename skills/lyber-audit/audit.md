@@ -186,7 +186,7 @@ Score what the test shows, not what it might lead to. An id is known, not guesse
 | `report` | Gives the verdict, writes `.lyber/out/report.html`, and records the audited commit in `.lyber/audit/state.json` for the next run |
 | `progress --say "<line>"` | Puts one line of news on the progress record, such as a coverage check's result |
 
-`write` refuses what is incomplete and says what to correct. It covers a proven finding without its test or fix, a lead with a score, a sixth lead, and a row without a status. It also catches a sound row that names no check, and a token of a known shape (a provider key, a JWT, a password inside a URL or after a name such as `PASSWORD=`). A bare password with nothing around it passes: keeping values out is your job. An audit that proves nothing is a valid audit: never add a finding to have something to show.
+`write` refuses what is incomplete and says what to correct. It covers a proven finding without its test or fix, a lead with a score, a sixth lead, and a row without a status. It also catches a sound row that names no check, and a token of a known shape (a provider key, a JWT, a password inside a URL or after a name such as `PASSWORD=`). `write` cannot know a password that has no known shape and no name beside it, so the rule does not depend on it: a finding never quotes a value from the repository. It gives the file, the line and the kind. An audit that proves nothing is a valid audit: never add a finding to have something to show.
 
 `.lyber/out/audit.sarif` is SARIF 2.1.0, which GitHub code scanning can display.
 
