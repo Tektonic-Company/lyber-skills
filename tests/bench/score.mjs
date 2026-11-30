@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Scores a lyber-audit run against a benchmark's answer key.
-//   node skills/lyber-audit/tests/bench/score.mjs <audited repository> <answers.json>
+//   node tests/bench/score.mjs <audited repository> <answers.json>
 // It reads <repository>/.lyber/audit/findings.json. A finding matches a planted flaw when it names the same file within
 // a few lines of the answer, or the same route. The CWE is compared by family, since several numbers can fit one flaw.
 import fs from 'node:fs';

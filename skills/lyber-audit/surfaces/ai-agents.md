@@ -26,7 +26,7 @@ Read this page when a language model takes part in a decision the code trusts. S
 - Check whether each tool handler re-checks that the requesting user may act on the named resource. A broad service credential without per-user scoping makes the agent a confused deputy. A shared credential is fine when every query is scoped to the requesting user.
 - Check URL-fetching tools for internal addresses and non-HTTP schemes; [infrastructure.md](infrastructure.md) lists the bypasses. The server's network position is authority the user does not have.
 - Check approval binding. After the user confirms, the handler must run that exact tool, arguments, target and amount, once. Compare retries, resumed sessions and later turns. The check must run after the arguments are final and before every side effect.
-- Compare the tool schema with the handler: aliases, extra fields, duplicate keys, coercion, defaults. Validate again where a value becomes a resource id or a security option.
+- Compare the tool schema with the handler: aliases, extra fields, duplicate keys, coercion, defaults. Check the value again at the point where it turns into a resource id or a security setting.
 - Check limits on tool rounds, sub-calls, sends and spend. One request must not queue unbounded paid or side-effecting work; see [paid-ai-apis.md](paid-ai-apis.md).
 
 ## Sub-agents and MCP

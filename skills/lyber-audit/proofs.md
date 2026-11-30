@@ -1,8 +1,8 @@
 # Proof tests
 
-Three rules on every stack:
+Three rules, whatever the stack:
 
-- **The suite stays green until the fix.** Each proof carries the framework's expected-failure mark, or is skipped unless `LYBER_RAW=1`.
+- **The suite stays green while the flaw is open.** Give each proof the framework's expected-failure marker, or skip it unless `LYBER_RAW=1` is set.
 - **You watched it fail for its reason.** Run it once bare: `LYBER_RAW=1`, or the framework's own flag (`--runxfail` for pytest). Read the message: it is your assertion, not an import error or a missing fixture.
 - **It touches nothing outside.** A proof calls no deployed system and uses no real credentials or real personal data. It writes only inside the repository, or in a temporary folder it removes.
 
@@ -14,7 +14,7 @@ Put both commands at the top of each proof file, run from the repository root: t
 
 **Where proofs go.** Next to the repository's tests, in a `security` folder (`tests/security/`, `test/security/`, `__tests__/security/`), or with the repository's own naming: `test_security_*.py`, `*.security.test.ts`, `*_security_test.go`, `*_security_spec.rb`. Then check that the suite's command finds the file. When the command names its files one by one, the proofs never run in CI, and no fix can turn the suite red. Do not change the command: give the user, in the report, the one-line change that adds the proofs, and the command that runs them now.
 
-**Nothing new in the project.** Add no dependency to a manifest, and change no config file. With no runner in the repository, use one that needs no install: `node --test`, Python's `unittest`, `go test`. A pinned runner is a download, so it needs the user's yes ([SKILL.md](SKILL.md)). Pin an exact version, such as `npx --yes vitest@<exact version> run <file>`, and write that command at the top of the file.
+**Nothing new in the project.** Add no dependency to a manifest, and change no config file. With no runner in the repository, use one that needs no install: `node --test`, Python's `unittest`, `go test`. A pinned runner is a download, so it needs the user's yes ([SKILL.md](SKILL.md)). Pin an exact version, such as `npx --yes vitest@<exact version> run <file>`, and put that command in the file's header comment.
 
 **Run the app in-process,** through its test client, with no port. Stop any server or container you start before the report.
 
@@ -43,12 +43,12 @@ import assert from 'node:assert/strict';
 
 // node --test tests/security/notes.security.test.mjs                green while the flaw is open
 // LYBER_RAW=1 node --test tests/security/notes.security.test.mjs    fails on its assertion until the fix
-const proof = (name, fn) =>
-  test(name, async (t) => {
-    const outcome = await Promise.resolve().then(() => fn(t)).then(() => 'passed', (error) => error);
+const proof = (title, body) =>
+  test(title, async (t) => {
+    const outcome = await Promise.resolve().then(() => body(t)).then(() => 'passed', (error) => error);
     if (outcome !== 'passed' && (process.env.LYBER_RAW || !(outcome instanceof assert.AssertionError))) throw outcome;
     if (process.env.LYBER_RAW) return;
-    assert.notEqual(outcome, 'passed', `${name}: the flaw is fixed. Replace proof( with test( and keep it.`);
+    assert.notEqual(outcome, 'passed', `${title}: the flaw is fixed. Replace proof( with test( and keep it.`);
   });
 ```
 
@@ -71,7 +71,7 @@ const { handler } = await import('../../src/handlers/notes.js');
 ```
 
 - Never stand in for the code under test. A database stand-in must apply the filters it receives (`where`, `eq`, `match`). One that ignores them proves nothing.
-- A route mounted without its guard: assert on the framework's own route table, or call it through the framework's test client.
+- A route mounted without its guard: check the framework's route table, or send the request with the framework's test client.
 
 ## Next.js
 
@@ -112,11 +112,11 @@ pytest, run as `python -m pytest`, which puts the repository root on the import 
 
 ```python
 import pytest
-# python -m pytest tests/security/test_security_invoices.py               green while the flaw is open
-# python -m pytest --runxfail tests/security/test_security_invoices.py    fails on its assertion until the fix
+# python -m pytest tests/security/test_security_exports.py                green while the flaw is open
+# python -m pytest --runxfail tests/security/test_security_exports.py     fails on its assertion until the fix
 
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="lyber-audit: CWE-639, open finding")
-def test_security_member_cannot_read_other_workspace_invoice(client):
+def test_security_viewer_cannot_download_another_teams_export(client):
     ...
 ```
 
@@ -128,14 +128,14 @@ unittest:
 import os
 import unittest
 
-# python -m unittest tests/security/test_security_refunds.py               green while the flaw is open
-# LYBER_RAW=1 python -m unittest tests/security/test_security_refunds.py   fails on its assertion until the fix
-proof = (lambda test: test) if os.environ.get("LYBER_RAW") else unittest.expectedFailure
+# python -m unittest tests/security/test_security_coupons.py               green while the flaw is open
+# LYBER_RAW=1 python -m unittest tests/security/test_security_coupons.py   fails on its assertion until the fix
+open_flaw = unittest.expectedFailure if not os.environ.get("LYBER_RAW") else (lambda fn: fn)
 
 
-class SecurityProofs(unittest.TestCase):
-    @proof
-    def test_security_refund_never_exceeds_payment(self):
+class CouponRules(unittest.TestCase):
+    @open_flaw
+    def test_security_coupon_redeems_once_per_account(self):
         ...
 ```
 
@@ -150,14 +150,14 @@ class SecurityProofs(unittest.TestCase):
 // LYBER_RAW=1 go test ./internal/api -run TestSecurity_ -count=1      fails on its assertion until the fix
 func TestSecurity_MemberCannotDeleteOtherWorkspace(t *testing.T) {
 	if os.Getenv("LYBER_RAW") == "" {
-		t.Skip("proof of an open finding: LYBER_RAW=1 runs it")
+		t.Skip("lyber-audit: open flaw; LYBER_RAW=1 runs this proof")
 	}
 	// ...
 }
 ```
 
 - Build the router the way `main` does, with the real middleware chain, and call it through `httptest`.
-- A store with no mock: a struct that embeds the interface and defines only the methods the handler calls.
+- No mock for the store? Embed the interface in a test struct and implement just the methods this handler uses.
 - A race: a test that runs both calls at once and asserts the balance. When only the race detector shows it, the comment above the test gives the `-race` command.
 
 ## Ruby
@@ -167,7 +167,7 @@ RSpec: make the first line of the example `pending("lyber-audit: open finding") 
 ## Other stacks
 
 - JUnit 5: annotate the proof `@EnabledIfEnvironmentVariable(named = "LYBER_RAW", matches = "1")`. The suite skips it; `LYBER_RAW=1` runs it bare.
-- A stack with no mark and no way to skip: keep the proof in `.lyber/audit/tests/`, with the command that runs it.
+- A stack with neither a mark nor a skip: put the proof under `.lyber/audit/tests/` and write next to it how to run it.
 
 ## Before the first proof
 

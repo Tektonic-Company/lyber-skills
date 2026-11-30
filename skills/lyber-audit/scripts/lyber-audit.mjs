@@ -183,17 +183,18 @@ function lineFinder(text) {
 // Git: the repository's hooks, filters, pager, helpers and attributes are switched off, and every call has a time limit
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+// Git reads settings from the audited repository: none of them may fetch, ask for a password, run a hook or a filter, or page.
 const GIT_BASE = [
-  '--no-pager',
-  '-c', 'core.fsmonitor=false',
-  '-c', 'core.untrackedCache=false',
-  '-c', `core.hooksPath=${os.devNull}`,
   '-c', 'protocol.allow=never',
   '-c', 'credential.helper=',
   '-c', 'core.askPass=',
+  '-c', `core.hooksPath=${os.devNull}`,
+  '-c', 'core.fsmonitor=false',
+  '-c', 'core.untrackedCache=false',
   '-c', 'diff.external=',
+  '--no-pager',
 ];
-const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_EXTERNAL_DIFF: '', NoDefaultCurrentDirectoryInExePath: '1' };
+const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_EXTERNAL_DIFF: '', GIT_OPTIONAL_LOCKS: '0', NoDefaultCurrentDirectoryInExePath: '1' };
 let attrSource = null;
 
 function gitRaw(dir, args) {
@@ -913,11 +914,9 @@ function splitProof(proofTest) {
   return { file: parts[0].trim(), names: parts.slice(1).map((name) => name.trim()).filter(Boolean) };
 }
 
+const BANDS = [[9, 'critical'], [7, 'high'], [4, 'medium']];
 function band(score) {
-  if (score >= 9) return 'critical';
-  if (score >= 7) return 'high';
-  if (score >= 4) return 'medium';
-  return 'low';
+  return BANDS.find(([floor]) => score >= floor)?.[1] ?? 'low';
 }
 
 function stringsOf(value) {
@@ -1146,7 +1145,7 @@ function buildSarif(root, findings, map) {
     const score = f.kind === 'secret' ? 8 : f.lead ? null : f.score;
     const level = f.lead ? 'note' : score >= 7 ? 'error' : score >= 4 ? 'warning' : 'note';
     const description = f.kind === 'secret'
-      ? `A ${f.secretKind} is committed in the repository. Its owner revokes and rotates it; removing it from the code does not undo the exposure.`
+      ? `A ${f.secretKind} is committed in the repository. Revoke it and issue a new one: deleting it from the code does not reach the copies already cloned.`
       : f.lead ? `${f.message} Not proven yet: ${f.missing} To settle it: ${f.settle}` : `${f.impact} Rule broken: ${f.guarantee}.`;
     const properties = { tags: ['security', `CWE-${f.cwe}`, f.kind === 'secret' ? 'secret' : f.status], precision: f.status === 'reproduced' ? 'very-high' : f.status === 'supported_static' ? 'medium' : 'low' };
     if (score !== null) properties['security-severity'] = score.toFixed(1);
@@ -1175,7 +1174,7 @@ function buildSarif(root, findings, map) {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',
     runs: [{
-      tool: { driver: { name: 'lyber-audit', version: VERSION, informationUri: 'https://www.lyber.ai/docs/security-review/', rules } },
+      tool: { driver: { name: 'lyber-audit', version: VERSION, informationUri: 'https://github.com/Tektonic-Company/lyber-skills', rules } },
       results,
       properties: { lyber: { branch: facts.branch, commit: facts.commit, scope: map.scope, map: map.counts, entryPoints: map.rows.length } },
     }],
@@ -1253,7 +1252,7 @@ function findingCard(root, f, blocks) {
   row('Entry point', f.entryPoint ? `<code>${html(f.entryPoint)}</code>` : '');
   if (f.kind === 'secret') {
     row('Kind', html(f.secretKind));
-    row('Next', 'Its owner revokes and rotates it. Removing it from the code does not undo the exposure.');
+    row('Next', 'Revoke it and issue a new one. Deleting it from the code does not reach the copies already cloned.');
   } else if (f.lead) {
     row('What we see', html(f.message));
     row('Not proven', html(f.missing));

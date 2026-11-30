@@ -1,11 +1,11 @@
 # Browser code
 
-Read this page when trust decisions or untrusted rendering happen in the browser: single-page apps, extensions, webviews, service workers, offline apps. Signals: `innerHTML` or `dangerouslySetInnerHTML`, Markdown rendering, `postMessage`, browser storage, WebSockets, CORS headers, and redirects built from the URL. Some inputs never reach the server: URL fragments, `window.name`, messages and cached data.
+Read this page when the browser decides what to trust, or renders content it did not write: single-page apps, extensions, webviews, service workers, offline apps. Signals: `innerHTML` or `dangerouslySetInnerHTML`, Markdown rendering, `postMessage`, browser storage, WebSockets, CORS headers, and redirects built from the URL. Some inputs never reach the server: URL fragments, `window.name`, messages and cached data.
 
 ## What counts
 
-- A finding needs input the attacker controls and a place where it runs code or leaks data. Name both and show the path between them.
-- The harm must land in a victim's session, another origin or shared storage. Injecting into your own page or reading your own data is not a finding.
+- A finding needs two ends: input the attacker chooses, and a sink where that input runs as code or exposes data. Name both, and show how one reaches the other.
+- The damage has to reach someone else: a victim's session, a different origin, or storage that other users share. Script in your own page, or your own data read back, is not a finding.
 - Framework escaping, the same-origin policy, CSP, SameSite cookies and the default `noopener` are real controls. Check them before claiming impact. Read the CSP the code sends: if `script-src` lacks `'unsafe-inline'`, injected inline scripts and handlers do not run.
 - Missing security headers on pages without a sensitive action are hardening.
 - A token in `localStorage` is not a finding alone. It counts with a less-trusted reader, or when the token keeps working after logout.

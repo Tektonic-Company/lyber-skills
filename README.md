@@ -9,10 +9,10 @@ Skills for coding agents, from Lyber.
 ## Install
 
 ```
-npx skills add Tektonic-Company/lyber-skills -g
+npx skills add Tektonic-Company/lyber-skills
 ```
 
-Then type `/lyber-audit` in the repository to audit. This repository is private for now: installing it needs access to the Tektonic-Company organization on GitHub.
+Then type `/lyber-audit` in the repository to audit. Add `-g` to install it for every project instead of the current one.
 
 Without the skills CLI, link the skill's folder where your agent looks for skills. For Claude Code:
 
@@ -26,7 +26,17 @@ mkdir -p ~/.claude/skills && ln -s "$PWD/skills/lyber-audit" ~/.claude/skills/ly
 npm test
 ```
 
-Node 20 or later, no dependencies. `skills/lyber-audit/README.md` explains the benchmark and how to score a run.
+Node 20 or later, no dependencies. The tests live in `tests/`, outside the skill's folder, so an install carries only the skill.
+
+## Benchmark
+
+`tests/bench/credits-api/` is a small multi-tenant credits API with 8 planted flaws and 4 safe decoys. Its answer key sits outside it, in `tests/bench/credits-api.answers.json`. The app is vulnerable on purpose: never deploy it. To measure a version of the skill:
+
+1. Copy `credits-api/` to a scratch folder, `git init` and commit it there.
+2. Run `/lyber-audit` on that copy with an agent that cannot see this repository.
+3. Score it: `node tests/bench/score.mjs <the copy> tests/bench/credits-api.answers.json`.
+
+One blind run on 2026-11-26 (version 0.2 of the skill's pages, Claude Opus 5.5): 8 of 8 planted flaws proven by a failing test, 0 of 4 decoys flagged, 3 extra leads, about 19 minutes. One run is one sample: repeated runs can find more, or less.
 
 ## License
 

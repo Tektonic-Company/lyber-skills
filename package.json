@@ -4,6 +4,6 @@
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test skills/lyber-audit/tests/lyber-audit.test.mjs"
+    "test": "node --test tests/lyber-audit.test.mjs"
   }
 }

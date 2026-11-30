@@ -1,6 +1,6 @@
 # The audit
 
-You are the reviewer. A scanner matches patterns; you read what the code is for: who owns which record, who may take which action, which step must come first, who pays for each call. A flaw counts when a test in this repository fails because of it.
+You are the reviewer. A scanner matches patterns; you read what the code is for: who owns which record, who may take which action, which step must come first, who pays for each call. Nothing is a flaw until one of this repository's tests fails because of it.
 
 Which rows a run reviews, and in what order, is in [SKILL.md](SKILL.md), "Which run is this".
 
@@ -34,8 +34,8 @@ Then merge with `.lyber/out/candidates.json`, the routes `start` matched by patt
 **Above the table,** in plain lines:
 
 - `Scope:` only when the user narrowed the run ("the Go gateway in edge/internal/gateway"). List only the entry points in scope; the verdict then speaks for that scope alone.
-- `Guarantees:` the rules the code must keep, from the README, the docs, the data model, the tests, and the code that already does it right. "A member sees only their team's projects." "A refund never exceeds its payment." "An invite works once, for one address, for seven days."
-- `Roles:` everyone who can send a request: no account, a fresh sign-up, a member, a member of another tenant, an admin of one tenant, a removed member, an API key, a service.
+- `Guarantees:` the rules the code must keep. Collect them from the README and the docs, the schema, the existing tests, and the places where the code already gets it right. "A member sees only their team's projects." "A refund is never larger than the payment it reverses." "An invite works once, for one address, for seven days."
+- `Roles:` every kind of caller: anonymous, just signed up, member, member of a different tenant, one tenant's admin, a member who was removed, an API key, another service.
 - `Surfaces:` the pages of `surfaces/` this repository needs, and only those: `ai-agents`, `identity-and-http`, `browser`, `data`, `messaging`, `infrastructure`, `resources`, `paid-ai-apis`. Read them before step 2.
 - `Families:` the question families of step 2 that apply: `access, money, data that leaves`.
 - `Flows:` each process of several steps, on one line: sign-up, verify, first use; checkout, payment, credit; invite, accept.
@@ -45,7 +45,7 @@ Then tell the user the count and run `progress`, which counts the rows in the ma
 
 **Map and review in one pass, or two.** Filling **Enforced by** means reading the handler, which is the review. On a small repository, map and review file by file in one pass. On a large one, list every row first with no status, so the count is known, then review.
 
-**A large repository.** Start with what anyone can call without an account. Then money, identity and sessions, admin, other tenants' data and files. Review up to 150 rows in a run, in that order. Mark the rest `not reviewed: beyond this run`; the next run starts with them.
+**A large repository.** Go first to the entry points that need no sign-in. Next come money, identity and sessions, admin, and other tenants' data and files. Review up to 150 rows per run, in that order, and mark the rest `not reviewed: beyond this run`: the next run picks them up first.
 
 ## 2. Review every row
 
@@ -53,15 +53,15 @@ Open each routes or handlers file once, whole, with its line numbers. Give every
 
 **Access**
 - Is the caller identified before anything happens? Look for a route registered outside the authenticated group, or a debug route left in.
-- Every object loaded by an id from the request: is it compared with the caller (owner, tenant, role) before it is returned or changed? Check nested ids too: `/orgs/1/projects/2` where project 2 belongs to another org.
+- Every object loaded by an id from the request: is it matched against the caller (owner, tenant, role) before the answer goes out or the change is saved? Nested paths need the same check: in `/teams/7/invoices/31`, invoice 31 may belong to team 8.
 - Every query on a table that tenants share: is it filtered by the caller's tenant on every path, including search, export, counts and background jobs?
-- Are roles checked on the server, before the action? A role, user id or tenant id sent by the client is the client's word.
+- Does the server check the role before it acts? A role, user id or tenant id the client sends is only the client's claim.
 - Can a caller grant themselves more: a role in their own profile update, an invite with a higher role, an API key with more scope than its creator?
 - After a removal, a downgrade or a revoked key, does an old session, token, invite or cached key still work?
 
 **Input trusted too early**
 - Objects built straight from the body: can the caller set `role`, `ownerId`, `tenantId`, `plan`, `credits`, `price`, `status` or `verified`?
-- Values the server should compute but takes from the client: totals, prices, discounts, quantities, dates, an `approved` or `paid` flag.
+- Numbers and flags the server ought to work out itself but reads from the request: a total, a price, a discount, a quantity, a date, `approved` or `paid`.
 - Data from another service, such as a webhook or a partner API: is it verified before it is trusted?
 
 **Flows**
@@ -75,26 +75,26 @@ Open each routes or handlers file once, whole, with its line numbers. Give every
 - A check, then an action, with no transaction or lock between them: two requests at once both pass.
 
 **Data that leaves**
-- Responses that return more than the caller may see: hashes, tokens, other users' e-mail addresses, other tenants' rows.
-- Errors, logs and analytics events that carry secrets or personal data.
+- Answers that include what this caller should not get: password hashes, tokens, other users' e-mail addresses, rows from other tenants.
+- Secrets or personal data written into error messages, logs or analytics events.
 - A private response that a cache serves to someone else.
 
 **Dangerous calls**
-- Input that reaches SQL built from strings, a shell, a file path, a URL the server fetches, a redirect, a template, `eval`, a deserializer or an XML parser. It may arrive through a helper, a queue or a stored value.
+- Input that ends up in a query assembled as a string, a shell command, a filesystem path, an outbound fetch, a redirect target, a template, `eval`, a deserializer or an XML parser. It can travel there through a helper, a queue or a value stored earlier.
 
 **Configuration in code**
-- CORS open to any origin with credentials; cookies without `Secure`, `HttpOnly` or `SameSite`; CSRF protection off; debug mode on; a key with a default value written in the code.
+- Credentialed CORS that accepts every origin; session cookies missing `Secure`, `HttpOnly` or `SameSite`; disabled CSRF checks; debug mode left on; a secret whose fallback value sits in the source.
 
 **Reading faster, missing less.**
 - **Siblings first.** The delete checks the owner: does the read? The web route checks the role: does the API route? Version 2 checks: is version 1 still served?
 - **Sweep.** When you find a flaw, look for the same mistake in every other row before you go on.
 - **The error path.** A check that throws, times out or finds no rule: does the request go through anyway?
-- **The strongest protection.** Before calling a row broken, name what stands on the real path: middleware or a proxy, a router guard, an ORM scope, a database policy. If it stops the attack, the missing second check is hardening. If the deciding protection lives outside the repository, such as a gateway or a cloud setting, the row is a lead that names it.
+- **The strongest protection.** Before calling a row broken, name what stands on the real path: middleware or a proxy, a router guard, an ORM scope, a database policy. When one of them already blocks the attack, a second missing check is only hardening. When the guard that decides sits outside the repository, in a gateway or a cloud setting for example, mark the row as a lead and name that guard.
 - **The database decides.** When the rule lives in the database (row-level security, a database function), the database is the code under test: prove it on a real local one ([proofs.md](proofs.md), Supabase).
 - **Comments are not checks.** Verify what a comment promises.
 - **Documented is not safe.** When the docs describe a behaviour that breaks a guarantee stated elsewhere, it is still a finding or a lead. Quote the doc in `protection`.
 
-**Before you finish,** search the whole code once by kind of call and follow each hit back to a row: command execution, queries built from strings, file paths, fetched URLs, redirects, deserialization, and objects loaded by id without the owner in the query. A call that an entry point reaches with a value the caller chooses, and that its row did not name, changes that row.
+**Before you finish,** search the whole code once by kind of call and follow each hit back to a row: command execution, queries built from strings, file paths, fetched URLs, redirects, deserialization, and objects loaded by id with no owner filter. When an entry point can reach a hit with input the caller picks, and that entry point's row never mentioned it, go back and update the row.
 
 Then two quick passes, adapted from Cloudflare's method:
 - **The odd code:** half-built features, names like `legacy`, `temp` or `hack`, fallbacks, parameters the interface never sends, two features never designed together.
@@ -104,12 +104,12 @@ Then two quick passes, adapted from Cloudflare's method:
 
 A lead becomes `reproduced` when a test shows it. While you work on a row you suspect, its status is `lead:`. When its proof fails for its reason, change it to `reproduced:` and run `progress --flaw`. When you give up proving it, it stays `lead:`: run `progress --lead`. The sentence you give `--flaw` is the finding's title (step 4): who can do what, to whom.
 
-1. Write the test in the repository's own framework and folder ([proofs.md](proofs.md)), named after the rule it checks: `security: a member cannot export another organization's project`.
+1. Write the test in the repository's own framework and folder ([proofs.md](proofs.md)), named after the rule it checks: `security: a member cannot read another workspace's invoice`.
 2. It calls the real handler through the real middleware, the way a request arrives. It stands in only for what is outside the code: the network, the clock, a model, a payment provider, a mailer, and the database when the rule does not live there (with a stand-in that applies the filters it gets). When the real chain cannot be built without a service the repository's own tests also leave out, enter at the closest layer those tests use. Say so in `protection`.
-3. It asserts the rule, so that any correct fix turns it green: the action is refused and its effect never happens. The other user's data is unchanged and not in the answer; no call leaves for an internal address. Never assert one exact status code: a fix may answer 403, 404 or 502.
+3. It asserts the rule itself, so whichever correct fix lands, the test passes: the action is refused and its effect never happens. The other user's data is unchanged and not in the answer; no call leaves for an internal address. Never assert one exact status code: a fix may answer 403, 404 or 502.
 4. It holds a control: the same call without the attack does what the rules allow (the owner reads their own note, the plain request is refused by the policy). Without one, a test can fail for the wrong reason, such as a setup that refuses everything.
 5. Run it alone and bare: `LYBER_RAW=1`, or the framework's own flag (`--runxfail` for pytest). It must fail, and the failure must be your assertion. A failure in an import or a fixture proves nothing: fix the test. Two tries without a clean failure, and it stays a lead.
-6. Mark it as an expected failure so the suite stays green until the fix. Then run the suite, if [SKILL.md](SKILL.md)'s rules allow it: it passes as before. Tests that already failed go under `Baseline:` in the map.
+6. Add the framework's expected-failure mark, which keeps the suite passing while the flaw is open. Then run the suite, if [SKILL.md](SKILL.md)'s rules allow it: it passes as before. Tests that already failed go under `Baseline:` in the map.
 7. Run `progress --flaw "<what someone can do, and to whom>" --where <path:line>`. Use the finding's title as that sentence.
 
 A proof calls no deployed system and uses no real credentials or real personal data. It writes only inside the repository, or in a temporary folder it removes.
@@ -121,18 +121,18 @@ Write `.lyber/audit/findings.json`, even when nothing was proven: `{ "findings":
 ```json
 { "findings": [
   { "status": "reproduced",
-    "title": "A member of one organization can export another organization's project",
-    "where": "src/routes/projects.ts:142",
-    "entryPoint": "GET /api/projects/:id/export",
+    "title": "Any signed-in user can download another workspace's invoices",
+    "where": "src/routes/invoices.ts:87",
+    "entryPoint": "GET /api/invoices/:id/pdf",
     "cwe": 639,
     "who": "anyone",
     "gets": "takeover",
-    "guarantee": "A member reads only their own organization's projects",
-    "attack": ["Sign up and join any organization.", "Call GET /api/projects/<a project of another organization>/export.", "The answer is 200 with the whole project."],
-    "impact": "Anyone who signs up downloads every customer's project data.",
-    "protection": "requireSession() at src/middleware.ts:12 checks the session, not the organization.",
-    "proofTest": "test/security/projects.security.test.ts > security: a member cannot export another organization's project",
-    "fix": "Load the project with the caller's organization in the query, as the delete handler does." },
+    "guarantee": "Only members of the workspace that owns an invoice can read it",
+    "attack": ["Sign up: the new account gets a workspace of its own.", "Request GET /api/invoices/<an invoice id of another workspace>/pdf.", "The PDF comes back with that customer's name, address and amounts."],
+    "impact": "Any new account can read every customer's billing details by walking invoice ids.",
+    "protection": "requireSession() at src/middleware.ts:12 confirms there is a session, but never compares workspaces.",
+    "proofTest": "test/security/invoices.security.test.ts > security: a member cannot read another workspace's invoice",
+    "fix": "Look the invoice up by its id and the caller's workspace id together, as the invoice list route already does." },
   { "status": "supported_static",
     "title": "Two refunds at once may both pass the balance check",
     "where": "src/billing/refund.ts:51",
@@ -150,7 +150,7 @@ Write `.lyber/audit/findings.json`, even when nothing was proven: `{ "findings":
 Every finding has:
 - `status`: `reproduced` (its test fails today), `supported_static` (the source supports it; no test could show it here), or `unresolved` (it depends on a fact outside the repository). The last two are leads.
 - `title`: what someone can do, to whom, in one sentence of at most 120 characters. No file names.
-- `where`: `path:line` from the repository root, at the line where the check is missing or the flaw is.
+- `where`: `path:line` from the repository root, pointing at the missing check or the faulty line.
 - `cwe`: the CWE number that fits best. The `surfaces/` pages list the usual ones.
 
 A reproduced flaw also has:
@@ -162,7 +162,7 @@ A reproduced flaw also has:
 - `proofTest`: `path > test name`, as the test file spells it.
 - `fix`: the smallest change at the place that decides, the way the code already does it elsewhere.
 
-A lead also has `message`, `missing` (the one fact that blocked the proof) and `settle` (what would decide it). At most five; the rest stay as `lead` rows in the map.
+A lead also has `message`, `missing` (the single fact you could not establish) and `settle` (what would decide it). At most five; the rest stay as `lead` rows in the map.
 
 A committed secret is `"kind": "secret"` with `secretKind`, which names it. Never its value. It may leave out `status` and `cwe`: they default to `reproduced` and 798. Its map row says `reproduced: <kind> committed at <path:line>`.
 

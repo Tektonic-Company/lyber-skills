@@ -1,6 +1,6 @@
 # Data isolation and lifecycle
 
-Read this page when the repository stores data that belongs to users, accounts or tenants, or keeps copies of it. Signals: owner or tenant columns, row-level security, ORM scopes, caches, search indexes, file storage, signed URLs, exports, backups, migrations, and delete or retention code. Follow one record through every copy and every change of state.
+Use this page when the repository holds data owned by users, accounts or tenants, or copies of that data. Signals: owner or tenant columns, row-level security, ORM scopes, caches, search indexes, file storage, signed URLs, exports, backups, migrations, and delete or retention code. Trace a single record through each place it is copied to and each state it passes through.
 
 ## What counts
 

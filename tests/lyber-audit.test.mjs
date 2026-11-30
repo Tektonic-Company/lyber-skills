@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SCRIPT = path.join(HERE, '..', 'scripts', 'lyber-audit.mjs');
+const SCRIPT = path.join(HERE, '..', 'skills', 'lyber-audit', 'scripts', 'lyber-audit.mjs');
 const FIXTURE = path.join(HERE, 'fixtures', 'notes-api');
 const PROOF = "tests/security/notes.security.test.mjs > a user cannot read another user's note";
 const symlinks = process.platform !== 'win32';

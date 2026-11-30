@@ -1,13 +1,13 @@
 # Identity, sessions and HTTP
 
-Read this page when the repository handles HTTP requests or decides who a caller is. Signals: middleware, route handlers, proxy or CDN config, cookies, sessions, JWT, OAuth or OIDC, SAML, password reset, MFA, passkeys, API keys and mTLS. Ask whether the code can confuse which caller, token or session a request belongs to.
+Read this page when the repository handles HTTP requests or decides who a caller is. Signals: middleware, route handlers, proxy or CDN config, cookies, sessions, JWT, OAuth or OIDC, SAML, password reset, MFA, passkeys, API keys and mTLS. Ask whether the code can mix up which caller, token or session a request comes from.
 
 ## What counts
 
-- A missing header, cookie flag, MFA prompt or rate limit is hardening on its own. A finding needs an accepted invalid request, the wrong user, a weaker sign-in than required, or a leaked credential.
+- On its own, a missing header, cookie flag, MFA prompt or rate limit is hardening. A finding needs an accepted invalid request, the wrong user, a weaker sign-in than required, or a leaked credential.
 - An attempt limit on a short code or password is not hardening: without it the secret can be guessed.
 - Checking a signature or secret is only the first step. Each binding the credential needs must hold too: issuer, audience, expiry, session, user, resource, single use.
-- Host, Forwarded, X-Forwarded-*, Origin, Referer, redirect targets and callback state are caller input. They matter where they decide identity, routing, links or cached content.
+- Treat as caller input: the Host, Forwarded and X-Forwarded-* headers, Origin, Referer, redirect targets and callback state. They matter where they decide identity, routing, links or cached content.
 - Parsing and cache bugs need two components that read one request differently. If one is a proxy, CDN or identity provider outside the repository, record a lead.
 
 ## Requests, proxies and caches

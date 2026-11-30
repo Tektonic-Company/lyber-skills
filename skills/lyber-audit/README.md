@@ -2,11 +2,17 @@
 
 A security audit skill for coding agents. The agent maps every entry point of a repository and reviews each one against the rules the code must keep. It proves each flaw with a test in the repository's own suite that fails today. A local policy turns what is proven into a verdict. The run also gives a CI exit code, a SARIF file and one report page that opens offline. The script sends nothing anywhere; the code goes only where your coding agent already sends it.
 
-Version 0.1: the method and the verdict. No scanners yet, and no second opinion.
+Version 0.2: the method and the verdict. No scanners yet, and no second opinion.
 
 ## Try it
 
-Make the folder visible to your agent, then type `/lyber-audit` in the repository to audit. Run these from the folder that holds `skills/`:
+Install it with the skills CLI, then type `/lyber-audit` in the repository to audit:
+
+```
+npx skills add Tektonic-Company/lyber-skills
+```
+
+Or link the folder yourself, from a clone of the repository (run these from the folder that holds `skills/`):
 
 - Claude Code, one project: `mkdir -p <project>/.claude/skills && ln -s "$PWD/skills/lyber-audit" <project>/.claude/skills/lyber-audit`
 - Claude Code, every project: `mkdir -p ~/.claude/skills && ln -s "$PWD/skills/lyber-audit" ~/.claude/skills/lyber-audit`
@@ -35,23 +41,8 @@ The policy is `.lyber/policy.json` in the audited repository; `SKILL.md` lists i
 | `report.md` | The final message to the user |
 | `surfaces/` | Questions per kind of attack surface |
 | `scripts/lyber-audit.mjs` | `start`, `progress`, `show`, `check`, `write`, `verdict`, `report`. Node 20 or later (tested on 20, 22, 24 and 25), no dependencies, no network |
-| `tests/` | Tests for the script, a small fixture app with a flaw on purpose, and the benchmark |
 
-## Tests
-
-```
-node --test skills/lyber-audit/tests/lyber-audit.test.mjs
-```
-
-## Benchmark
-
-`tests/bench/credits-api/` is a small multi-tenant credits API with 8 planted flaws and 4 safe decoys. Its answer key sits outside it, in `tests/bench/credits-api.answers.json`. To measure a version of the skill:
-
-1. Copy `credits-api/` to a scratch folder, `git init` and commit it there.
-2. Run `/lyber-audit` on that copy with an agent that cannot see this folder.
-3. Score it: `node skills/lyber-audit/tests/bench/score.mjs <the copy> skills/lyber-audit/tests/bench/credits-api.answers.json`.
-
-One blind run on 2026-11-26 (version 0.2 of these pages, Claude Opus 5.5): 8 of 8 planted flaws proven by a failing test, 0 of 4 decoys flagged, 3 extra leads, about 19 minutes. One run is one sample: repeated runs can find more, or less.
+The script's tests and the benchmark are not installed with the skill. They are in the repository: https://github.com/Tektonic-Company/lyber-skills
 
 ## License
 
