@@ -13,6 +13,6 @@ Your last message of the run: short, in the user's language, verdict first. Ever
 9. **Where to look:** `.lyber/out/report.html` (one page, opens offline), `.lyber/out/audit.sarif` (for GitHub code scanning or an auditor) and `.lyber/audit/map.md`.
 10. **What belongs in git:** the proof tests and `.lyber/`, whose own `.gitignore` keeps `out/` out. In a public repository, commit each proof with its fix.
 
-End with one line: fixing comes next, one proof at a time. When a flaw is fixed, its proof's bare run passes and its marked run fails; then the mark comes off.
+End with one line about fixing next, one proof at a time. When the bare run passes after the fix, remove the mark or skip and keep the test.
 
 Never say the code is free of flaws, or that the audit found everything. Say what was reviewed.

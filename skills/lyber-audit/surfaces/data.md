@@ -19,9 +19,10 @@ Use this page when the repository holds data owned by users, accounts or tenants
 ## Policies, views and bypass clients
 
 - Compare row-level security, ORM default scopes and raw queries. Find clients that bypass policies, such as service roles, admin connections or `unscoped`, and what limits them.
-- Check that every table in an exposed schema has row-level security enabled. In Supabase, a table without it is open to anyone holding the public key.
-- Check views and functions over protected tables. By default a view runs with its owner's rights, and so does a SECURITY DEFINER function; both usually skip row rules. A view obeys them only with `security_invoker = true` (Postgres 15+), and a materialized view never does.
-- Check who can execute each function. Postgres lets PUBLIC execute every new function, and Supabase also grants `anon` and `authenticated`. Revoking from PUBLIC alone leaves both. An unpinned `search_path` counts only when a less-trusted role can create objects on that path.
+- In Supabase, grants decide which operations a role may perform on an exposed table. Row-level security (RLS) decides which rows it may touch. A public key alone does not establish table access.
+- A Postgres view normally uses the owner's row policies. With `security_invoker = true` (Postgres 15+) it uses the caller's. Reading a materialized view does not reapply the source tables' policies.
+- A `SECURITY DEFINER` function runs as its owner. Table owners normally bypass RLS unless the table forces it. Superusers and roles with `BYPASSRLS` always bypass it.
+- Check who can execute each function. Postgres grants `EXECUTE` to `PUBLIC` by default. Separate grants to `anon` or `authenticated` survive a revoke from `PUBLIC`. An unpinned `search_path` counts only when a less-trusted role can create objects on that path.
 - Check policies for `USING (true)`, a `WITH CHECK` looser than `USING`, and conditions on a column or claim the user can edit. Permissive policies on one table combine with OR. In Supabase, `user_metadata` in the token is set by the user; authorization belongs in `app_metadata`.
 - Check what happens when identity is missing: empty tenant id, null user, unset session variable. The query must fail closed; Prisma, for one, drops a filter whose value is `undefined`.
 - Check joins, aggregates and counts. A filter on the main table may not cover joined rows or totals.

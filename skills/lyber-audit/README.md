@@ -2,7 +2,7 @@
 
 A security audit skill for coding agents. The agent maps every entry point of a repository and reviews each one against the rules the code must keep. It proves each flaw with a test in the repository's own suite that fails today. A local policy turns what is proven into a verdict. The run also gives a CI exit code, a SARIF file and one report page that opens offline. The script sends nothing anywhere; the code goes only where your coding agent already sends it.
 
-Version 0.2: the method and the verdict. No scanners yet, and no second opinion.
+Version 0.3.0 adds project profiles and [Web3 and payments](surfaces/web3-and-payments.md). No scanners yet, and no second opinion.
 
 ## Try it
 
@@ -20,6 +20,25 @@ Or link the folder yourself, from a clone of the repository (run these from the 
 
 The run writes `.lyber/` in the audited repository. `.lyber/audit/` holds the map and the findings, meant for git. `.lyber/out/` holds the SARIF file, the verdict and `report.html`; the `.gitignore` in `.lyber/` keeps it out of git.
 
+## A project copy
+
+Copy this folder for one project and add a plain file named `project.md` beside `SKILL.md`. A shared link would give every project the same profile.
+
+```text
+Base: 0.3.0
+Guarantees: A draft stays private until its author publishes it.
+Roles: author, reader
+Surfaces: identity-and-http, data
+Families: access, flows
+Flows: create draft, publish, withdraw
+Entry points: The route table is in src/routes.ts.
+Marked: node --test tests/security/drafts.test.mjs
+Bare: LYBER_RAW=1 node --test tests/security/drafts.test.mjs
+Known false positives: The demo drafts are public fixtures.
+```
+
+`start` prints `PROJECT:` when the page exists. The agent reads it before mapping, verifies the commands and reviews even a known false positive against the code at `path:line`. The profile never changes the rules, policy or verdict. Keep it when updating this folder. `check` gives a note until its `Base:` matches the script.
+
 ## Verdicts
 
 | Verdict | When | Exit |
@@ -36,6 +55,7 @@ The policy is `.lyber/policy.json` in the audited repository; `SKILL.md` lists i
 | Path | What it is |
 |---|---|
 | `SKILL.md` | What the agent reads first: the run, the rules, the commands |
+| `project.md` | Optional. The maintainers' notes for this copy |
 | `audit.md` | The method: map, review, prove, write the findings, score |
 | `proofs.md` | Expected-failure proof tests, stack by stack |
 | `report.md` | The final message to the user |

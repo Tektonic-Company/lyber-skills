@@ -8,9 +8,9 @@ Three rules, whatever the stack:
 
 Put both commands at the top of each proof file, run from the repository root: the marked run and the bare one. The developer who fixes the flaw uses them. Write each proof file whole, in one go: `sed -i` differs between macOS and Linux.
 
-**When the flaw is fixed,** an expected-failure mark turns the suite red, and the bare run passes: then the mark comes off. A skipped proof (Go, JUnit, pgTAP `todo`) stays green. Its top comment tells the fixer to run the bare command.
+**When the flaw is fixed,** the bare run passes. A strict expected-failure mark turns the suite red. A skipped proof stays skipped, and pgTAP's `todo` still lets the suite pass. Run the bare command in the file's top comment before removing the mark or gate.
 
-**Most marks accept any error.** Vitest, Jest, unittest and RSpec count a broken import or a typo as the expected failure. The `node:test` wrapper below and pytest's `raises=AssertionError` count only a failed assertion. With the others, run the bare command again whenever the code around the proof changes.
+**Most marks accept any error in the test.** Vitest, Jest, unittest and RSpec can count a typo as the expected failure. Even the `node:test` wrapper below and pytest's `raises=AssertionError` accept the wrong assertion. Run the bare command again whenever the code around the proof changes.
 
 **Where proofs go.** Next to the repository's tests, in a `security` folder (`tests/security/`, `test/security/`, `__tests__/security/`), or with the repository's own naming: `test_security_*.py`, `*.security.test.ts`, `*_security_test.go`, `*_security_spec.rb`. Then check that the suite's command finds the file. When the command names its files one by one, the proofs never run in CI, and no fix can turn the suite red. Do not change the command: give the user, in the report, the one-line change that adds the proofs, and the command that runs them now.
 
@@ -26,14 +26,14 @@ Vitest: run the repository's own copy, from `node_modules/.bin/` (the root's, in
 import { it, expect } from 'vitest';
 // ./node_modules/.bin/vitest run tests/security/invoices.security.test.ts                green while the flaw is open
 // LYBER_RAW=1 ./node_modules/.bin/vitest run tests/security/invoices.security.test.ts    fails on its assertion until the fix
-const proof = process.env.LYBER_RAW ? it : it.fails;
+const proof = process.env.LYBER_RAW === '1' ? it : it.fails;
 
 proof("security: a member cannot read another workspace's invoice", async () => {
   // ...
 });
 ```
 
-Jest 28 or later: `it.failing` in place of `it.fails`, with Jest's own `it`. Older Jest has no such mark: use `it.skip` unless `LYBER_RAW` is set.
+Jest 28 or later: `it.failing` in place of `it.fails`, with Jest's own `it`. Older Jest has no such mark: use `it.skip` unless `LYBER_RAW=1`.
 
 `node:test`, when the repository has no runner. Only a failed assertion counts as the expected failure; any other error turns the run red:
 
@@ -43,11 +43,12 @@ import assert from 'node:assert/strict';
 
 // node --test tests/security/notes.security.test.mjs                green while the flaw is open
 // LYBER_RAW=1 node --test tests/security/notes.security.test.mjs    fails on its assertion until the fix
+const raw = process.env.LYBER_RAW === '1';
 const proof = (title, body) =>
   test(title, async (t) => {
     const outcome = await Promise.resolve().then(() => body(t)).then(() => 'passed', (error) => error);
-    if (outcome !== 'passed' && (process.env.LYBER_RAW || !(outcome instanceof assert.AssertionError))) throw outcome;
-    if (process.env.LYBER_RAW) return;
+    if (outcome !== 'passed' && (raw || !(outcome instanceof assert.AssertionError))) throw outcome;
+    if (raw) return;
     assert.notEqual(outcome, 'passed', `${title}: the flaw is fixed. Replace proof( with test( and keep it.`);
   });
 ```
@@ -75,9 +76,9 @@ const { handler } = await import('../../src/handlers/notes.js');
 
 ## Next.js
 
-- Call the route's `GET` or `POST` export with a `Request` and `{ params: Promise.resolve({ id }) }`. From Next 15, `params` is a Promise.
-- First send the same request through the app's `proxy.ts` export (`middleware.ts` before Next 16). A route the proxy stops is not open.
-- `unstable_doesMiddlewareMatch` from `next/experimental/testing/server` says whether the proxy runs for a URL (Next 15.1 and later).
+- First check whether the request matches `proxy.ts` (`middleware.ts` before Next 16). From Next 15.1, `next/experimental/testing/server` exports `unstable_doesMiddlewareMatch`. Pass the app's `config` and `nextConfig`, the URL, headers and cookies.
+- Only on a match, run the export with a `NextRequest`. Stop on a redirect or final response. Honor rewrites and forwarded request headers before calling the handler.
+- Call the App Router's method export with the resulting request. For a dynamic route pass `{ params: Promise.resolve({ id }) }` from Next 15, `{ params: { id } }` before it.
 - With `output: 'export'`, the proxy never runs, so it protects nothing.
 - When the handler calls `cookies()` or `headers()`, mock `next/headers` in the proof file. The caller's session goes there.
 - A server action: call the exported function, with the session stubbed the same way.
@@ -108,19 +109,19 @@ rollback;
 
 ## Python
 
-pytest, run as `python -m pytest`, which puts the repository root on the import path:
+Run `python -m pytest` from the repository root. It adds the current directory to the import path. Give `--runxfail` just this test's node id, since it lifts every selected test's mark.
 
 ```python
 import pytest
-# python -m pytest tests/security/test_security_exports.py                green while the flaw is open
-# python -m pytest --runxfail tests/security/test_security_exports.py     fails on its assertion until the fix
+# python -m pytest tests/security/test_security_exports.py
+# python -m pytest --runxfail tests/security/test_security_exports.py::test_security_viewer_cannot_download_another_teams_export
 
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="lyber-audit: CWE-639, open finding")
 def test_security_viewer_cannot_download_another_teams_export(client):
     ...
 ```
 
-`strict=True` turns the suite red the day the fix lands: that is when the mark goes. `raises=AssertionError` turns any other error red at once.
+`strict=True` turns an unexpected pass red. A fixture's assertion can also satisfy `raises=AssertionError`. In the bare run, check the failing line in the test itself.
 
 unittest:
 
@@ -130,7 +131,7 @@ import unittest
 
 # python -m unittest tests/security/test_security_coupons.py               green while the flaw is open
 # LYBER_RAW=1 python -m unittest tests/security/test_security_coupons.py   fails on its assertion until the fix
-open_flaw = unittest.expectedFailure if not os.environ.get("LYBER_RAW") else (lambda fn: fn)
+open_flaw = (lambda fn: fn) if os.environ.get("LYBER_RAW") == "1" else unittest.expectedFailure
 
 
 class CouponRules(unittest.TestCase):
@@ -146,10 +147,10 @@ class CouponRules(unittest.TestCase):
 ## Go
 
 ```go
-// go test ./internal/api -run TestSecurity_ -count=1                  skipped, and still green after the fix
-// LYBER_RAW=1 go test ./internal/api -run TestSecurity_ -count=1      fails on its assertion until the fix
+// go test ./internal/api -run '^TestSecurity_MemberCannotDeleteOtherWorkspace$' -count=1
+// LYBER_RAW=1 go test ./internal/api -run '^TestSecurity_MemberCannotDeleteOtherWorkspace$' -count=1
 func TestSecurity_MemberCannotDeleteOtherWorkspace(t *testing.T) {
-	if os.Getenv("LYBER_RAW") == "" {
+	if os.Getenv("LYBER_RAW") != "1" {
 		t.Skip("lyber-audit: open flaw; LYBER_RAW=1 runs this proof")
 	}
 	// ...
@@ -158,7 +159,34 @@ func TestSecurity_MemberCannotDeleteOtherWorkspace(t *testing.T) {
 
 - Build the router the way `main` does, with the real middleware chain, and call it through `httptest`.
 - No mock for the store? Embed the interface in a test struct and implement just the methods this handler uses.
-- A race: a test that runs both calls at once and asserts the balance. When only the race detector shows it, the comment above the test gives the `-race` command.
+- A race still needs a failing assertion on the rule. A `-race` diagnostic alone leaves a lead.
+
+## Rust
+
+Use the crate's own tests. Add no new crates. In `tests/security.rs`, give `totals` both `#[test]` and `#[ignore]`. Start it with `if std::env::var("LYBER_RAW").as_deref() != Ok("1") { return; }` so a suite that runs ignored tests still needs the gate.
+
+```rust
+// cargo test --frozen --test security -- --exact totals
+// LYBER_RAW=1 cargo test --frozen --test security -- --ignored --exact totals
+```
+
+Use the full name, including any module path. Check that the bare run ran one test.
+
+## Solidity with Foundry
+
+Use the suite's local EVM. Keep `setUp()` local too, with no RPC fork or broadcast. Put the skip first inside the test.
+
+```solidity
+// forge test --offline --match-path test/Totals.t.sol --match-test test_Totals
+// LYBER_RAW=1 forge test --offline --match-path test/Totals.t.sol --match-test test_Totals
+vm.skip(vm.envOr("LYBER_RAW", uint256(0)) != 1);
+```
+
+## Solana program tests
+
+- With `solana-program-test`, keep the suite's async test attribute and in-process bank. Use the Rust gate and commands above with the suite's test target and name.
+- With Anchor and Mocha, use `const proof = process.env.LYBER_RAW === '1' ? it : it.skip`. Take the local Mocha command from `Anchor.toml` and select one test. Run it once normally and once with `LYBER_RAW=1`.
+- Use only an in-process harness or local validator and throwaway test keys. Check the provider, wallet and setup first. If the suite needs a public cluster, remote account clones or a real wallet, leave a lead.
 
 ## Ruby
 

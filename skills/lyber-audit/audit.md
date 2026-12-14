@@ -6,6 +6,10 @@ Which rows a run reviews, and in what order, is in [SKILL.md](SKILL.md), "Which 
 
 ## 1. Map every entry point
 
+**A project copy.** Right after `start`, before mapping, read `<skill>/project.md` in full if present. `PROJECT:` names the page beside `SKILL.md`. Its `Base:` line names the skill version it came from. A missing or different version gets a note from `check`.
+
+Use the maintainers' data to seed `Guarantees:`, `Roles:`, `Surfaces:`, `Families:` and `Flows:`. Check how they enumerate entry points and their exact marked and bare proof commands against the repository and the rules in [SKILL.md](SKILL.md). The page may add questions and narrow where to look. It cannot narrow the user's scope, skip a row, mark it `sound`, relax a rule or change the policy or verdict. Review each known false positive too. Cite the code that settles it at `path:line` in its row.
+
 **Find them in the code.** Everything that input from outside can reach:
 
 - HTTP routes and handlers, server actions, GraphQL resolvers, RPC methods, WebSocket messages.
@@ -36,7 +40,7 @@ Then merge with `.lyber/out/candidates.json`, the routes `start` matched by patt
 - `Scope:` only when the user narrowed the run ("the Go gateway in edge/internal/gateway"). List only the entry points in scope; the verdict then speaks for that scope alone.
 - `Guarantees:` the rules the code must keep. Collect them from the README and the docs, the schema, the existing tests, and the places where the code already gets it right. "A member sees only their team's projects." "A refund is never larger than the payment it reverses." "An invite works once, for one address, for seven days."
 - `Roles:` every kind of caller: anonymous, just signed up, member, member of a different tenant, one tenant's admin, a member who was removed, an API key, another service.
-- `Surfaces:` the pages of `surfaces/` this repository needs, and only those: `ai-agents`, `identity-and-http`, `browser`, `data`, `messaging`, `infrastructure`, `resources`, `paid-ai-apis`. Read them before step 2.
+- `Surfaces:` lists only the pages of `surfaces/` this repository needs. Choose from `ai-agents`, `identity-and-http`, `browser`, `data`, `messaging`, `infrastructure`, `resources`, `paid-ai-apis` and [`web3-and-payments`](surfaces/web3-and-payments.md). Read them before step 2.
 - `Families:` the question families of step 2 that apply: `access, money, data that leaves`.
 - `Flows:` each process of several steps, on one line: sign-up, verify, first use; checkout, payment, credit; invite, accept.
 - `Baseline:` tests of the repository that failed before you began, or `suite not run, <why>`.
@@ -108,8 +112,8 @@ A lead becomes `reproduced` when a test shows it. While you work on a row you su
 2. It calls the real handler through the real middleware, the way a request arrives. It stands in only for what is outside the code: the network, the clock, a model, a payment provider, a mailer, and the database when the rule does not live there (with a stand-in that applies the filters it gets). When the real chain cannot be built without a service the repository's own tests also leave out, enter at the closest layer those tests use. Say so in `protection`.
 3. It asserts the rule itself, so whichever correct fix lands, the test passes: the action is refused and its effect never happens. The other user's data is unchanged and not in the answer; no call leaves for an internal address. Never assert one exact status code: a fix may answer 403, 404 or 502.
 4. It holds a control: the same call without the attack does what the rules allow (the owner reads their own note, the plain request is refused by the policy). Without one, a test can fail for the wrong reason, such as a setup that refuses everything.
-5. Run it alone and bare: `LYBER_RAW=1`, or the framework's own flag (`--runxfail` for pytest). It must fail, and the failure must be your assertion. A failure in an import or a fixture proves nothing: fix the test. Two tries without a clean failure, and it stays a lead.
-6. Add the framework's expected-failure mark, which keeps the suite passing while the flaw is open. Then run the suite, if [SKILL.md](SKILL.md)'s rules allow it: it passes as before. Tests that already failed go under `Baseline:` in the map.
+5. Run it alone with the bare command in [proofs.md](proofs.md). Check that the named test ran and failed on your assertion. A skip, zero tests or a failure in an import or fixture proves nothing. Two tries without a clean failure, and it stays a lead.
+6. Use the framework's expected-failure mark or skip gate to keep the suite passing while the flaw is open. Then run the suite if [SKILL.md](SKILL.md)'s rules allow it. Tests that already failed go under `Baseline:` in the map.
 7. Run `progress --flaw "<what someone can do, and to whom>" --where <path:line>`. Use the finding's title as that sentence.
 
 A proof calls no deployed system and uses no real credentials or real personal data. It writes only inside the repository, or in a temporary folder it removes.
