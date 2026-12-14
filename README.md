@@ -4,7 +4,7 @@ Skills for coding agents, from Lyber.
 
 | Skill | What it does |
 |---|---|
-| [`lyber-audit`](skills/lyber-audit/) | A security audit of the repository open in your agent. A flaw counts only when a test in the repository's own suite fails because of it. A local policy gives the verdict: SHIP, SHIP with N to fix, NOT YET or INCOMPLETE. |
+| [`lyber-audit`](skills/lyber-audit/) 0.3.0 | A security audit of the repository open in your agent. A flaw counts only when a test in the repository's own suite fails because of it. A local policy gives the verdict: SHIP, SHIP with N to fix, NOT YET or INCOMPLETE. |
 
 ## Install
 
@@ -19,6 +19,16 @@ Without the skills CLI, link the skill's folder where your agent looks for skill
 ```
 mkdir -p ~/.claude/skills && ln -s "$PWD/skills/lyber-audit" ~/.claude/skills/lyber-audit
 ```
+
+## One copy per project
+
+Copy the whole [skill folder](skills/lyber-audit/) into each project's skills directory. Add `project.md` beside `SKILL.md` in that copy. Leave the shared base alone.
+
+Start the file with `Base: 0.3.0`. Give the map's `Guarantees:`, `Roles:`, `Surfaces:`, `Families:` and `Flows:`, how to enumerate the entry points, the exact marked and bare proof commands, and known false positives. Keep credentials out.
+
+`start` names the page when present. Its data guides the review. Every row still needs review, even a known false positive, with the code cited at `path:line`. Only the script and policy give the verdict. When updating a copy, keep `project.md` and review it against the new base. `check` warns if the version is missing or differs.
+
+The [Web3 and payments](skills/lyber-audit/surfaces/web3-and-payments.md) page covers wallet sign-in, Solana programs, EVM approvals, payouts, on-chain events and pay-per-call APIs such as x402. See [what changed in 0.3.0](CHANGES-0.3.md).
 
 ## Tests
 

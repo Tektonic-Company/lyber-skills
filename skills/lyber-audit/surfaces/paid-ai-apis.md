@@ -47,7 +47,7 @@ Read this page when the repository sells or meters something per use: model call
 - For key revocation and scope, see [identity-and-http.md](identity-and-http.md).
 - Payment webhooks: see [messaging.md](messaging.md). A Next.js route must verify the signature over `await request.text()`, never over re-serialized JSON.
 - Check that credit follows a payment the server confirmed: a verified webhook or a fetch from the provider. A success redirect, metadata the browser chose, or a `checkout.session.completed` whose `payment_status` is `unpaid` credits nothing.
-- Crypto payments: check that credit waits for enough confirmations and matches the exact amount, chain id, token contract address and the order's address. A token symbol proves nothing, and the same address receives transfers on every EVM chain, testnets included. Each transaction hash credits one order, once.
+- For crypto payments, credit waits for the required confirmations and matches the amount, chain, asset and recipient on the order. A token symbol proves nothing. One transaction can hold several transfers. Count each payment once. See [web3-and-payments.md](web3-and-payments.md) for settlement and event identity.
 - Check every route that sends mail or SMS: verification, invites, resends, receipts. Without a cap per recipient and per account, a script drains the quota and blocks sign-in mail for everyone. Mail the auth service sends itself is capped in its settings, outside the repository: record a lead.
 
 ## Proving it

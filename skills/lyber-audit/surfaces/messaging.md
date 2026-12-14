@@ -29,7 +29,8 @@ Read this page when components talk through messages rather than plain page requ
 
 - For every side effect (charge, credit, email, state change), find the dedup key. Is it checked before the effect, in the same transaction, and scoped per tenant and operation?
 - Check what happens when a message arrives twice, late or out of order. An older event must not overwrite newer state or revive revoked access.
-- Check acknowledgment order. Ack before commit loses work; commit before ack repeats it. Look for an outbox or inbox table where effects must happen once.
+- Who may renew a job's lease, save the result and acknowledge it? After a lease expires or a visibility timeout passes, which worker owns completion?
+- Check acknowledgment order. A crash before commit can lose work already acknowledged. A crash after commit can cause redelivery. Look for an inbox or outbox and the rule that keeps the effect from repeating.
 - Check flows split across consumers. If step two fails, step one must roll back or be compensated under current rights.
 
 ## RPC, GraphQL and streams

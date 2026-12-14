@@ -56,7 +56,7 @@ Read this page when the repository handles HTTP requests or decides who a caller
 
 - Assert the rule itself, so the test fails on today's code and passes after the fix.
 - Use the framework's in-process test client, or call the route handler through the real middleware chain.
-- In Next.js, run the exported `proxy` (named `middleware` before version 16) before the handler. `unstable_doesMiddlewareMatch` from `next/experimental/testing/server` says whether it covers the path.
+- In Next.js, run the proxy or middleware only when the request matches. See [proofs.md](../proofs.md#nextjs) for the matcher and handler arguments.
 - Mint tokens with a local test key pair and stub the provider's key set with its public half. Freeze the clock for expiry. Never use real tokens.
 - Send the bad request: wrong audience, `alg: none`, an expired token, another user's session, a foreign Origin, a forged X-Forwarded-For or Host.
 - Assert the request is refused, nothing changed and no session was created. Any Location header stays on this site. Capture the mailer stub and check that reset links carry the expected host.

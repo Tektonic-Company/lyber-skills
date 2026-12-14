@@ -3,11 +3,11 @@ Copyright (c) 2026 Tektonic Company. MIT License: see LICENSE.
 
 Third-party material
 
-The pages in surfaces/ (except paid-ai-apis.md) and parts of the method in
-audit.md (the search by kind of call, and the two quick passes "the odd code"
-and "the obvious") are adapted from Cloudflare's security-audit skill,
-https://github.com/cloudflare/security-audit-skill, distributed under the MIT
-License below.
+The pages in surfaces/ (except paid-ai-apis.md and web3-and-payments.md)
+and parts of the method in audit.md (the search by kind of call, and the two
+quick passes "the odd code" and "the obvious") are adapted from Cloudflare's
+security-audit skill, https://github.com/cloudflare/security-audit-skill,
+distributed under the MIT License below.
 
 MIT License
 

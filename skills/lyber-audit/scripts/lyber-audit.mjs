@@ -20,9 +20,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 const MIN_NODE = 20;
 const SKILL_DIR = realOr(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
+const PROJECT = path.join(SKILL_DIR, 'project.md');
 const MAX_LEADS = 5;
 const DEFAULT_POLICY = Object.freeze({ blockAt: 7, blockSecrets: true, minCoverage: 1, failOn: 'block' });
 // The score matrix of audit.md: `gets` is the row, `who` the column. Agents name both; the score is read here.
@@ -530,6 +531,20 @@ const SERVER_IMPORT = /\b(?:from\s{1,4}|require\(\s{0,4})['"](?:express|fastify|
 
 function skillPrefix(root) {
   return isInside(root, SKILL_DIR) ? toPosix(path.relative(root, SKILL_DIR)) : null;
+}
+
+// Only the copy beside SKILL.md counts. Never follow a link or print text from the profile.
+function hasProject() {
+  return lstatOrNull(PROJECT)?.isFile();
+}
+
+function projectNotes() {
+  if (!hasProject()) return [];
+  const text = readText(PROJECT);
+  if (text === null) return ['Could not read project.md to check its Base: line.'];
+  const base = text.match(/^[ \t]*Base:(.*)$/m)?.[1].trim();
+  if (base === VERSION) return [];
+  return [`project.md ${base ? 'names a different base' : 'has no base version'}. Review it against this skill (Base: ${VERSION}).`];
 }
 
 // Files the audit reads: listed by git, inside the repository through every folder, outside .lyber and this skill.
@@ -1454,6 +1469,7 @@ function cmdStart(root, flags) {
     out.push(...changed.removed.slice(0, 10).map((file) => `  removed  ${file}`));
     if (changed.policyChanged) out.push('  note     .lyber/policy.json changed since then: read the change and tell the user before you trust the verdict');
   }
+  if (hasProject()) out.push(`PROJECT: ${PROJECT}`);
   const mostly = stack.languages[0]?.name;
   out.push(`START: ${plural(files.length, 'file')}${scope ? ` in ${scope}` : ''}${mostly ? `, mostly ${mostly}` : ''}; tests ${stack.runners.length ? `run with ${stack.runners.join(', ')}` : 'have no runner yet'}. ${plural(candidates.length, 'candidate entry point')} from route patterns, a list to merge into your map. ${run}`);
   say(out);
@@ -1560,6 +1576,7 @@ function summary(map, findings) {
 
 function cmdCheck(root) {
   const g = gather(root);
+  g.warnings.push(...projectNotes());
   if (g.problems.length) return printProblems('CHECK', g.problems, g.warnings);
   say([...g.warnings.map((warning) => `  note  ${warning}`), ...summary(g.map, g.findings), 'CHECK: nothing to correct.']);
   return 0;
@@ -1567,6 +1584,7 @@ function cmdCheck(root) {
 
 function cmdWrite(root) {
   const g = gather(root);
+  g.warnings.push(...projectNotes());
   if (g.problems.length) {
     clearOutputs(root);
     return printProblems('WRITE: nothing written', g.problems, g.warnings);

@@ -5,6 +5,7 @@ Read this page when the repository defines how it is built, shipped or run. Sign
 ## What counts
 
 - A manifest by itself does not show a live exposure. Find the environment that deploys it, any overlay that alters it, and whether that path is in use.
+- For Docker Compose, which files are merged, in what order, and which profiles run? A development override or a Dockerfile stage left out of the shipped image tells you nothing about production on its own.
 - Broad permissions are a finding only when lower-trust input reaches an action it should not. A least-privilege gap alone is hardening.
 - A secret reference is not a leaked secret. Require a lower-trust reader: a log, an artifact, a client bundle, a public route or a default value.
 - A floating or vulnerable dependency is not a finding alone. Show who can change what resolves, which build uses it, and what it can then do.
