@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -629,4 +630,53 @@ test('the fixture proof is green while marked and red when run raw', (t) => {
   assert.match(raw.stdout + raw.stderr, /bob must not see alice's note/);
   const suite = spawnSync(process.execPath, ['--test', 'test/notes.test.mjs'], { cwd: dir, encoding: 'utf8', env: childEnv(), timeout: 30_000 });
   assert.equal(suite.status, 0, suite.stdout + suite.stderr);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// What an audited repository brings with it
+
+test('git is asked only for names and ids, runs no hook or watcher, and may fetch nothing', { skip: !symlinks }, (t) => {
+  // A stand-in for git, first on PATH, notes each call and hands it on.
+  const there = tempDir(t, 'lyber-git-');
+  put(there, 'git', `#!/bin/sh\necho "$GIT_ALLOW_PROTOCOL $GIT_NO_LAZY_FETCH $*" >> '${there}/calls'\nPATH="\${PATH#*:}"\nexec git "$@"\n`);
+  fs.chmodSync(path.join(there, 'git'), 0o755);
+  const dir = makeRepo(t);
+  writeAudit(dir, mapOf(dir, 'lead: the owner check may be missing'), []);
+  gitIn(dir, 'add', '-A');
+  gitIn(dir, 'commit', '-q', '-m', 'audit');
+  const commands = [['start'], ['progress'], ['show', 'server.mjs'], ['check'], ['write'], ['verdict'], ['report'], ['start'], ['start', '--full']];
+  const names = commands.map((command) => {
+    fs.rmSync(path.join(there, 'calls'), { force: true });
+    const env = childEnv({ PATH: `${there}${path.delimiter}${process.env.PATH}` });
+    assert.equal(spawnSync(process.execPath, [SCRIPT, ...command], { cwd: dir, env, timeout: 20_000 }).status, 0, command[0]);
+    const calls = read(there, 'calls').trim().split('\n');
+    for (const call of calls) assert.match(call, /^\S{36} 1 -c core\.fsmonitor= -c core\.hooksPath=\/dev\/null .*-C \S+ (?:rev-parse|symbolic-ref|merge-base|rev-list|ls-files(?! .*(?:-m|--modified))|ls-tree) ?/);
+    return calls[0].split(' ')[0];
+  });
+  assert.equal(new Set(names).size, commands.length, 'the one protocol allowed has a name nobody can know before');
+});
+
+test('start compares contents, whatever git stores in their place', (t) => {
+  const dir = makeRepo(t);
+  const pointer = (text) => `version https://git-lfs.github.com/spec/v1\noid sha256:${createHash('sha256').update(text).digest('hex')}\nsize ${text.length}\n`;
+  put(dir, 'lines.mjs', 'const a = 1;\nconst b = 2;\n');
+  put(dir, 'model.bin', pointer('the real file'));
+  put(dir, 'gone.mjs', 'export {};\n');
+  put(dir, 'elsewhere.mjs', 'export {};\n');
+  put(dir, 'edited.mjs', 'export const a = 1;\n');
+  writeAudit(dir, oneRow('sound: nothing to protect, x'), []);
+  gitIn(dir, 'add', '-A');
+  gitIn(dir, 'commit', '-q', '-m', 'audit');
+  fs.utimesSync(path.join(dir, 'server.mjs'), 1, 1);
+  put(dir, 'lines.mjs', 'const a = 1;\r\nconst b = 2;\r\n');
+  put(dir, 'model.bin', 'the real file');
+  put(dir, 'edited.mjs', 'export const a = 2;\n');
+  fs.rmSync(path.join(dir, 'gone.mjs'));
+  gitIn(dir, 'update-index', '--skip-worktree', 'elsewhere.mjs'); // as a sparse checkout leaves it
+  fs.rmSync(path.join(dir, 'elsewhere.mjs'));
+  put(dir, '.lyber/policy.json', '{ "blockAt": 9 }');
+  const r = run(dir, 'start');
+  assert.deepEqual(JSON.parse(read(dir, '.lyber/out/start.json')).changed.files, ['edited.mjs']);
+  assert.deepEqual(JSON.parse(read(dir, '.lyber/out/start.json')).changed.removed, ['gone.mjs']);
+  assert.match(r.out, /policy\.json changed since then/);
 });

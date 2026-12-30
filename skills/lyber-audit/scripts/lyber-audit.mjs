@@ -14,7 +14,7 @@
 // Exit codes: 0 SHIP, 1 NOT YET, 2 INCOMPLETE, 3 cannot run here, 64 something to correct.
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -180,26 +180,23 @@ function lineFinder(text) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Git: the repository's hooks, filters, pager, helpers and attributes are switched off, and every call has a time limit
+// Git: nothing the audited repository brings may start a program. Its settings can name one for every file git opens
+// (a filter, a converter, a signature check), under names of its own choosing. So the script asks git only for names
+// and ids, compares contents itself (differs), and never runs `git diff`, `git log` or `git status` here.
 
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-// Git reads settings from the audited repository: none of them may fetch, ask for a password, run a hook or a filter, or page.
 const GIT_BASE = [
-  '-c', 'protocol.allow=never',
-  '-c', 'credential.helper=',
-  '-c', 'core.askPass=',
+  '-c', 'core.fsmonitor=', // empty: git before 2.36 takes "false" for the name of a program
   '-c', `core.hooksPath=${os.devNull}`,
-  '-c', 'core.fsmonitor=false',
   '-c', 'core.untrackedCache=false',
-  '-c', 'diff.external=',
   '--no-pager',
 ];
-const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_EXTERNAL_DIFF: '', GIT_OPTIONAL_LOCKS: '0', NoDefaultCurrentDirectoryInExePath: '1' };
-let attrSource = null;
+// A missing object is not fetched: the repository would choose the address, and the program that fetches it. The one
+// protocol allowed has a new name in every run, because a repository can define any name it knows.
+const GIT_ENV = { GIT_ALLOW_PROTOCOL: randomUUID(), GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', NoDefaultCurrentDirectoryInExePath: '1' };
 
 function gitRaw(dir, args) {
   // Run from the temporary folder, so Windows never picks up a git.exe the repository ships.
-  return execFileSync('git', [...GIT_BASE, ...attrSourceFlag(), '-C', dir, ...args], {
+  return execFileSync('git', [...GIT_BASE, '-C', dir, ...args], {
     cwd: os.tmpdir(),
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
@@ -207,19 +204,6 @@ function gitRaw(dir, args) {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, ...GIT_ENV },
   });
-}
-
-// Git 2.40 and later read attributes from a given tree: the empty one means no filter or diff driver of the repository runs.
-function attrSourceFlag() {
-  if (attrSource === null) {
-    try {
-      execFileSync('git', [`--attr-source=${EMPTY_TREE}`, 'version'], { cwd: os.tmpdir(), stdio: 'ignore', timeout: 20_000, env: { ...process.env, ...GIT_ENV } });
-      attrSource = [`--attr-source=${EMPTY_TREE}`];
-    } catch {
-      attrSource = [];
-    }
-  }
-  return attrSource;
 }
 
 function git(dir, args, { allowFail = false } = {}) {
@@ -785,25 +769,37 @@ function lastAudit(root) {
   if (recorded && git(root, ['merge-base', '--is-ancestor', recorded, 'HEAD'], { allowFail: true }) !== null) {
     return { base: `the last audit (${recorded.slice(0, 7)})`, mergeBase: recorded };
   }
-  const touched = git(root, ['log', '-1', '--format=%H', '--', '.lyber/audit/map.md'], { allowFail: true })?.trim();
+  const touched = git(root, ['rev-list', '-1', 'HEAD', '--', '.lyber/audit/map.md'], { allowFail: true })?.trim();
   if (touched && /^[0-9a-f]{40}$/.test(touched)) return { base: `the commit that last changed the map (${touched.slice(0, 7)})`, mergeBase: touched };
   return null;
+}
+
+// Whether a file is no longer the one git stored under this id. Line ends may differ, and Git LFS stores a pointer.
+function differs(root, file, id) {
+  try {
+    const data = fs.readFileSync(path.join(root, file));
+    const stored = (d) => createHash(id.length === 40 ? 'sha1' : 'sha256').update(`blob ${d.length}\0`).update(d).digest('hex') === id;
+    return !stored(data)
+      && !stored(Buffer.from(`version https://git-lfs.github.com/spec/v1\noid sha256:${hash(data, 64)}\nsize ${data.length}\n`))
+      && !stored(Buffer.from(data.toString('latin1').replaceAll('\r\n', '\n'), 'latin1'));
+  } catch {
+    return true;
+  }
 }
 
 function changedFiles(root, files) {
   const base = lastAudit(root) ?? defaultBase(root);
   if (!base) return null;
-  // With attributes read from the empty tree no filter runs, so the working tree can be compared; otherwise commits only.
-  const against = attrSourceFlag().length ? [base.mergeBase] : [base.mergeBase, 'HEAD'];
-  const diff = (git(root, ['diff', '--name-only', '--no-ext-diff', '--no-textconv', '-z', ...against], { allowFail: true }) ?? '').split('\0').filter(Boolean);
-  const removed = (git(root, ['diff', '--name-only', '--no-ext-diff', '--no-textconv', '--diff-filter=D', '-z', ...against], { allowFail: true }) ?? '').split('\0').filter(Boolean);
-  const untracked = (git(root, ['ls-files', '-z', '--others', '--exclude-standard'], { allowFail: true }) ?? '').split('\0').filter(Boolean);
-  const known = new Set(files);
+  const tree = (git(root, ['ls-tree', '-r', '-z', base.mergeBase], { allowFail: true }) ?? '').split('\0');
+  const before = new Map(tree.map((entry) => entry.match(/^100\d+ blob (\w+)\t(.*)$/s)).filter(Boolean).map((m) => [m[2], m[1]]));
+  const changed = (file) => !before.has(file) || differs(root, file, before.get(file));
+  const gone = new Set((git(root, ['ls-files', '-z', '--deleted'], { allowFail: true }) ?? '').split('\0')); // without what a sparse checkout leaves out
+  const policy = '.lyber/policy.json';
   return {
     base: base.base,
-    files: [...new Set([...diff, ...untracked])].filter((file) => known.has(file)),
-    removed,
-    policyChanged: diff.includes('.lyber/policy.json'),
+    files: files.filter(changed),
+    removed: [...before.keys()].filter((file) => gone.has(file) || !listed(root).has(file)),
+    policyChanged: (before.has(policy) || fs.existsSync(path.join(root, policy))) && changed(policy),
   };
 }
 
