@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 const MIN_NODE = 20;
 const SKILL_DIR = realOr(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const MAX_LEADS = 5;
@@ -245,7 +245,8 @@ function repoFacts(root) {
 const listedCache = new Map();
 function listed(root) {
   if (!listedCache.has(root)) {
-    const raw = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { allowFail: true }) ?? '';
+    const raw = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { allowFail: true })
+      ?? stop(3, 'git cannot list the files of this repository, so there is no audit. Tell the user so, and run no other git command in it.');
     listedCache.set(root, new Set(raw.split('\0').filter(Boolean)));
   }
   return listedCache.get(root);
@@ -265,9 +266,23 @@ function repoFile(root, rel) {
   }
 }
 
+// Letters, tables and pictures are no code. Anything else may be, also in a language this script does not know.
+const NOT_CODE = /\.(?:md|markdown|rst|adoc|org|txt|text|rtf|tex|bib|log|csv|tsv|svg|pdf|e?ps|eml|ics|vcf|srt|lock)$/i;
+const DATA_FILE = /\.(?:jsonl?|ya?ml|toml|xml|ini|plist)$/i; // counts when it starts or deploys something
+const DATA_RUNS = /(?:^|["'\s<])(?:run|scripts?|command|image|kind|services|resources|hosts|tasks|jobs|steps|nodes)["']?\s*[:=>]/im;
+function isCode(root, file) {
+  const ext = path.extname(file).toLowerCase();
+  if (NOT_CODE.test(file) || ENV_FILE.test(file)) return false;
+  const text = readText(path.join(root, file)); // null for a picture or an office file
+  if (!text?.trim()) return false;
+  if (DATA_FILE.test(file)) return DATA_RUNS.test(text);
+  return /^\.[a-z][\w+-]*$/.test(ext) || text.startsWith('#!') || /file$/i.test(file);
+}
+
 function submodules(root) {
   const raw = git(root, ['ls-files', '-z', '--stage'], { allowFail: true }) ?? '';
-  return raw.split('\0').filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.split('\t')[1]).filter(Boolean);
+  const nested = [...listed(root)].filter((file) => file.endsWith('/')); // a repository inside this one that git only names
+  return [...raw.split('\0').filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.split('\t')[1]).filter(Boolean), ...nested];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -347,13 +362,25 @@ function clearOutputs(root) {
 // Secrets: mask what looks like one, everywhere this script prints or writes text
 
 const MASK = '[masked]';
-const PEM = /-----BEGIN ([A-Z0-9 ]{0,40})PRIVATE KEY( BLOCK)?-----[\s\S]*?(?:-----END \1PRIVATE KEY\2-----|$)/g;
+const MASK_MAYBE = '[masked, may be a secret]'; // a placeholder, a version, a public key, or a value only its name or file makes suspect
+const MASK_REPORT = '[masked: looks like a secret, report it if this file is in use]'; // what `show` writes for MASK in a file git lists
+// Public by design (a publishable key, a web API key, a client token) or made for tests: hidden, but not called a secret.
+const MAYBE_TOKEN = /^(?:pk_|sb_publishable_|[sr]k_test_|AIza|eyJ)|example|your|test|x{4}|abc123|12345|abcdef/i;
+// Supabase's service_role key has the form of its public one, and opens the whole database. The one of its local demo is no secret.
+const SERVICE_ROLE = /^(?!.*"supabase-demo").*"service_role"/s;
+const maybeToken = (value) => MAYBE_TOKEN.test(value) && !SERVICE_ROLE.test(Buffer.from(value.split('.')[1] ?? '', 'base64url').toString());
+const PLACEHOLDER = /^(?:[$<{%]|\[(?!masked)|(?:npm:)?[\^~<>=v]{0,2}\d+\.\d+\.\d|change|replace|your|my[-_]|insert|enter|example|sample|dummy|fake|test|todo|x{3}|placeholder|secret|pass|postgres|root|admin|guest|dev|local|default|bearer|basic|sha-?\d|aes|argon|bcrypt|scrypt|pbkdf)/i;
+// One run of ASCII with a digit in it, and no path, pattern, template or name such as `oauth2_client_id`.
+const SECRET_FORM = /^(?=\D*\d)(?!\/|(?:(?:[a-z]+\d{0,2}|\d{1,2})[_:.-])+(?:[a-z]+\d{0,2}|\d{1,2})$)[\w+/=.~!@#$%^&*:;,?-]{6,4096}$/i;
+const SAMPLE_FILE = /(?:^|[/._-])(?:examples?|samples?|templates?|dist|test(?:s|ing|data)?|specs?|fixtures?|mocks?|docs?|mdx?|rst|swagger|openapi|lock)(?=[/._-]|$)/i;
+// Up to its end line, or, without one, as far as it looks like a key: what follows in the file stays readable.
+const PEM = /-----BEGIN ([A-Z0-9 ]{0,40})PRIVATE KEY( BLOCK)?-----(?! \[masked)(?:(?:(?!-----BEGIN )[\s\S]){0,100000}?-----END \1PRIVATE KEY\2-----|(?:\s|\\[nr])*[\w+/=-]{16,}(?:\s|\\[nr]|[\w+/=-]{16,})*)/g;
 const TOKEN_SHAPES = [
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,256}/g,
   /\bwhsec_[A-Za-z0-9]{16,256}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,256}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,256}/g,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b(?::[\w/+=]{8,128})?/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,256}/g,
   /(?<![\w-])eyJ[\w-]{8,4096}\.eyJ[\w-]{8,16384}\.[\w-]{8,4096}/g,
   /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,256}/g,
@@ -365,50 +392,55 @@ const TOKEN_SHAPES = [
   /https:\/\/hooks\.slack\.com\/services\/[\w/]{8,256}/g,
   /https:\/\/discord(?:app)?\.com\/api\/webhooks\/\d{5,30}\/[\w-]{20,256}/g,
 ];
-const AUTH_HEADER = /\b(authorization\s{0,4}[:=]\s{0,4}["']?(?:basic|bearer|token)\s{1,4})[\w+/=.~-]{8,4096}/gi;
-const URL_CRED = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]{0,256}:)([^\s@]{1,512})@/gi;
-const SECRET_NAME = /(secret|token|passw(?:or)?d|pwd|passphrase|api[_-]?key|apikey|private[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?key|signing[_-]?key|encryption[_-]?key|master[_-]?key|service[_-]?role|database[_-]?url|db[_-]?url|connection[_-]?string|dsn|credential|salt|authorization|(?:^|[_.-])(?:key|pass)$)/i;
+const AUTH_HEADER = /\b(authorization\s{0,4}[:=]\s{0,4}["']?(?:basic|bearer|token)\s{1,4})([\w+/=.~-]{8,4096})/gi;
+const URL_CRED = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]{0,256}:)([^\s@]{1,512}(?:@[^\s@/?#"'`]{1,256}){0,8})@/gi;
+const SECRET_NAME = /(secret|token(?!i[sz])|passw(?:or)?d|pwd|passphrase|api[_-]?key|apikey|private[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?key|signing[_-]?key|encryption[_-]?key|master[_-]?key|service[_-]?role|database[_-]?url|db[_-]?url|connection[_-]?string|dsn|credential|salt|authorization|_auth$|(?:^|[_.-])(?:key$|(?:pass|passcode|pin|pin_?code|otp)(?:$|[_.-]|\d)))/i;
 const NOT_A_VALUE_NAME = /(name|names|header|ttl|timeout|expir\w{0,16}|length|len|type|path|file|field|label|hint|count|prefix|placeholder|env|kind|id|endpoint|issuer|audience|scope)$/i;
 const REFERENCE = /^(\$\{|\$\(|\$[A-Z_]|process\.env|import\.meta\.env|os\.environ|os\.getenv|getenv|env\(|ENV\[|\{\{|<|null$|none$|true$|false$|undefined$)/i;
-const SETTINGS_FILE = /(^|\/)(\.env[\w.-]*|[^/]+\.(env|ini|cfg|conf|config|properties|toml|ya?ml|sh|bash|zsh|ps1|tfvars)|Makefile|Procfile|config|Dockerfile[\w.-]*|docker-compose[\w.-]*|compose[\w.-]*\.ya?ml|\.npmrc|\.pypirc|\.netrc|web\.config)$/i;
+const SETTINGS_FILE = /(^|\/)(\.env[^/]*|credentials|[^/]+\.(env|ini|cfg|conf|config|properties|toml|ya?ml|sh|bash|zsh|ps1|tfvars)|Makefile|Procfile|config|Dockerfile[\w.-]*|docker-compose[\w.-]*|compose[\w.-]*\.ya?ml|\.npmrc|\.pypirc|\.netrc|web\.config)$/i;
 // An environment file is where a project keeps its secrets, under any name: `show` gives its names and hides its
 // values. Only what cannot be a credential by its form stays readable: nothing, a reference to another variable,
-// a switch, a number, or an address with no user, no query and no token-like segment.
-const ENV_FILE = /(^|\/)(\.env[\w.-]*|[^/]+\.env)$/i;
+// a switch, a number, or an address with no user, no query and no token-like segment. A comment often keeps an old
+// value, so it is read like a setting, and only plain words that name no secret stay.
+const ENV_FILE = /(^|\/)(\.env[^/]*|[^/]+\.env)$/i;
 const PLAIN_ENV_VALUE = /^(?:true|false|yes|no|on|off|null|none|-?\d{1,15}(?:\.\d{1,15})?[a-z%]{0,3})$/i;
+const PLAIN_ENV_REFERENCE = /^(?:\$\{\w+\}|\$[A-Z_][A-Z0-9_]*|<[^<>]*>)$/;
+const PLAIN_ENV_COMMENT = /^(?!.*(?:pass|pwd|secret|token|credential|\bkey|\bpin\b))[a-z\s,.()'/-]*$/i;
 const PLAIN_ENV_URL = /^[a-z][a-z0-9+.-]{0,30}:\/\/[^\s@?#"'`\\]{1,512}$/i;
 const TOKEN_LIKE_SEGMENT = /(?=[A-Za-z0-9_-]{0,63}[A-Za-z])(?=[A-Za-z0-9_-]{0,63}\d)[A-Za-z0-9_-]{20,512}/;
 
+// What a value still says beside its mask: nothing, an address without its password, or more that has to go too.
+const besideMask = (value) => String(value).trim().replace(/^\[masked[^\]]*\]$/, '').replace(/^([a-z][a-z0-9+.-]*:\/\/)[^\s:@/]*:\[masked[^\]]*\]@/i, '$1');
+
 function plainEnvValue(value) {
-  const v = String(value).trim();
-  if (!v || v.includes(MASK) || REFERENCE.test(v) || PLAIN_ENV_VALUE.test(v)) return true;
-  return PLAIN_ENV_URL.test(v) && !TOKEN_LIKE_SEGMENT.test(v);
+  const v = besideMask(value);
+  return !v || PLAIN_ENV_REFERENCE.test(v) || PLAIN_ENV_VALUE.test(v) || (PLAIN_ENV_URL.test(v) && !TOKEN_LIKE_SEGMENT.test(v));
 }
 
-const SETTINGS_LINE = /^(\s*(?:-\s+)?(?:export\s+|ENV\s+|ARG\s+)?["']?([A-Za-z_][\w.-]{0,127})["']?(?:\s*(?::=|\?=|[:=])\s*|\s+(?=\S)))(.*?)(\r?)$/;
+const SETTINGS_LINE = /^(\s*(?:-\s+|\/\/\S*:)?(?:export\s+|ENV\s+|ARG\s+)?["']?([A-Za-z_][\w.-]{0,127})["']?(?:\s*(?::=|\?=|[:=])\s*|\s+(?=\S)))(.*?)(\r?)$/;
 const ASSIGN = /(["']?)(?<![\w$])([A-Za-z_]\w{0,63})\1(\s{0,8}(?:=>|[:=])\s{0,8})(["'`])([^"'`\n]{6,512})\4/g;
 
 function maskProse(text) {
   let count = 0;
   let out = String(text);
-  out = out.replace(PEM, (_, kind, block = '') => {
+  out = out.replace(PEM, (whole, kind, block = '') => {
     count += 1;
-    return `-----BEGIN ${kind}PRIVATE KEY${block}----- ${MASK}`;
+    return `-----BEGIN ${kind}PRIVATE KEY${block}----- ${/[\w+/=]{16}/.test(whole) ? MASK : MASK_MAYBE}${whole.replace(/[^\n]+/g, '')}`; // the lines keep their numbers
   });
   for (const shape of TOKEN_SHAPES) {
-    out = out.replace(shape, () => {
+    out = out.replace(shape, (found) => {
       count += 1;
-      return MASK;
+      return maybeToken(found) ? MASK_MAYBE : MASK;
     });
   }
-  out = out.replace(AUTH_HEADER, (_, head) => {
+  out = out.replace(AUTH_HEADER, (_, head, value) => {
     count += 1;
-    return `${head}${MASK}`;
+    return `${head}${PLACEHOLDER.test(value) ? MASK_MAYBE : MASK}`;
   });
   out = out.replace(URL_CRED, (whole, head, value) => {
     if (value === MASK) return whole;
     count += 1;
-    return `${head}${MASK}@`;
+    return `${head}${PLACEHOLDER.test(value) ? MASK_MAYBE : MASK}@`;
   });
   return { text: out, count };
 }
@@ -418,8 +450,8 @@ function looksSecretName(name) {
 }
 
 function looksLikeValue(value, { settings = false } = {}) {
-  const v = String(value).trim();
-  if (!v || v.includes(MASK) || REFERENCE.test(v)) return false;
+  const v = besideMask(value);
+  if (!v || REFERENCE.test(v) || (v !== String(value).trim() && PLAIN_ENV_URL.test(v))) return false;
   if (/\s/.test(v) && !/[=;]/.test(v)) return false; // prose, such as "Reset your password"
   if (!settings && /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)+$/.test(v)) return false; // code, such as req.body.password
   return true;
@@ -431,12 +463,15 @@ function maskFile(text, file) {
   const settings = SETTINGS_FILE.test(file);
   const envFile = ENV_FILE.test(file);
   const netrc = /(^|\/)\.netrc$/.test(file);
+  // Called a secret outright only when it looks like one: `key: 'preferences'` in a settings page is none.
+  const maskOf = (value, name) => ((envFile || SECRET_FORM.test(value)) && !/^key$/i.test(name) && !PLACEHOLDER.test(value) && !maybeToken(value) && !plainEnvValue(value) ? MASK : MASK_MAYBE);
   const maskAssign = (line) => line.replace(ASSIGN, (whole, q, name, sep, quote, value) => {
     if (!looksSecretName(name) || !looksLikeValue(value)) return whole;
     count += 1;
-    return `${q}${name}${q}${sep}${quote}${MASK}${quote}`;
+    return `${q}${name}${q}${sep}${quote}${maskOf(value, name)}${quote}`;
   });
-  const lines = first.text.split('\n').map((line) => {
+  const lines = first.text.split('\n').map((whole) => {
+    const [, comment, line] = envFile ? whole.match(/^(\s*#[#\s]*)?(.*)$/s) : ['', undefined, whole];
     if (netrc) {
       return line.replace(/\b(password|passwd)(\s+)(\S{1,512})/g, (whole, key, space, value) => {
         if (value === MASK) return whole;
@@ -444,9 +479,14 @@ function maskFile(text, file) {
         return `${key}${space}${MASK}`;
       });
     }
+    if (envFile && (!line.trim() || (comment && PLAIN_ENV_COMMENT.test(line)))) return whole;
     if (settings) {
       const m = line.match(SETTINGS_LINE);
       const named = m ? looksSecretName(m[2]) : false;
+      if (envFile && !/[:=]/.test(m?.[1] ?? '')) { // no NAME=value: the rest of a longer value, or a remark
+        count += 1;
+        return `${comment ?? ''}${line.includes(MASK) ? MASK : MASK_MAYBE}`;
+      }
       if (m && (envFile || named)) {
         const raw = m[3].trim();
         const bare = raw.replace(/^["']|["'],?$/g, '');
@@ -456,9 +496,9 @@ function maskFile(text, file) {
         if (hide) {
           count += 1;
           const quote = /^["']/.test(raw) ? raw[0] : '';
-          return `${m[1]}${quote}${MASK}${quote}${m[4]}`;
+          return `${comment ?? ''}${m[1]}${quote}${named || bare.includes(MASK) ? maskOf(bare, m[2]) : MASK_MAYBE}${quote}${m[4]}`;
         }
-        return line;
+        return whole;
       }
     }
     return maskAssign(line);
@@ -488,7 +528,9 @@ function clean(value) {
   return out;
 }
 
-const say = (lines) => console.log(clean([].concat(lines).join('\n')));
+// A name or a route can hold a line break: each entry stays one line, so none can write a line of this script.
+const oneLine = (value) => clean(value).replace(/[\n\u2028\u2029]+/g, '?');
+const say = (lines) => console.log(Array.isArray(lines) ? lines.map(oneLine).join('\n') : clean(lines));
 
 // ---------------------------------------------------------------------------------------------------------------
 // Reading the repository
@@ -501,7 +543,7 @@ const LANGS = {
 };
 const JS_EXT = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 const CODE_EXT = new Set([...JS_EXT, '.py', '.go', '.rb', '.sql', '.php']);
-const SENSITIVE = /(^|\/)(\.env[\w.-]*|\.npmrc|\.pypirc|\.netrc|id_rsa|id_ed25519|credentials(\.json)?|secrets?\.(json|ya?ml|toml|env)|[^/]+\.(pem|key|p12|pfx|jks|keystore|tfvars))$/i;
+const SENSITIVE = /(^|\/)(\.env[^/]*|\.npmrc|\.pypirc|\.netrc|id_rsa|id_ed25519|credentials(\.json)?|secrets?\.(json|ya?ml|toml|env)|[^/]+\.(pem|key|p12|pfx|jks|keystore|tfvars))$/i;
 // Settings written as code hold keys as often as .env files do: config/ folders, settings.py, secrets.ts, constants.
 const SETTINGS_CODE = /(^|\/)(?:(?:config|configs|settings)\/[^/]+|[^/]*(?:config|settings|secrets?|credentials|constants)[^/]*)\.(?:m?js|cjs|ts|py|rb|php|go|json|ya?ml|toml)$/i;
 const TOOL_CONFIG = /(^|\/)(?:ts|js)config[^/]*$|(^|\/)(?:eslint|prettier|babel|jest|vitest|vite|webpack|rollup|postcss|tailwind|next|nuxt|svelte|astro|playwright|tsup|turbo|lint-staged|commitlint|stylelint|drizzle|knip)[.-][^/]*$/i;
@@ -517,18 +559,32 @@ function skillPrefix(root) {
 }
 
 // Files the audit reads: listed by git, inside the repository through every folder, outside .lyber and this skill.
-function repoFiles(root) {
+function repoNames(root) {
   const skill = skillPrefix(root);
-  return [...listed(root)]
-    .filter((file) => !file.startsWith('.lyber/') && !(skill && (file === skill || file.startsWith(`${skill}/`))))
-    .filter((file) => {
-      try {
-        const full = path.join(root, file);
-        return fs.lstatSync(full).isFile() && isInside(root, fs.realpathSync(full));
-      } catch {
-        return false;
-      }
-    });
+  return [...listed(root)].filter((file) => !file.startsWith('.lyber/') && !(skill && (file === skill || file.startsWith(`${skill}/`))));
+}
+
+function isOwnFile(root, file) {
+  try {
+    const full = path.join(root, file);
+    return fs.lstatSync(full).isFile() && isInside(root, fs.realpathSync(full));
+  } catch {
+    return false;
+  }
+}
+
+const repoFiles = (root) => repoNames(root).filter((file) => isOwnFile(root, file));
+
+// Source files `listed` leaves out: what git ignores, and code inside .lyber. Packages, build output and this skill aside.
+const TOOL_DIR = /(^|\/)(target|obj|Pods|bower_components|\.(?:nuxt|output|svelte-kit|turbo|cache|parcel-cache|vercel|netlify|terraform|gradle|tox|nox|mypy_cache|pytest_cache|ruff_cache|yarn|pnpm-store|direnv|wrangler|expo|angular|docusaurus))\//;
+function hiddenSource(root) {
+  const ignored = (git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard'], { allowFail: true }) ?? '').split('\0');
+  const skill = skillPrefix(root);
+  return [...ignored, ...listed(root)].filter((file) => {
+    const own = file.startsWith('.lyber/');
+    if (!LANGS[path.extname(file).toLowerCase()] || /\.d\.[cm]?ts$|\.min\.js$/.test(file) || (skill && file.startsWith(`${skill}/`))) return false;
+    return own || (!listed(root).has(file) && !BUILD_DIR.test(file) && !TOOL_DIR.test(file));
+  });
 }
 
 // Tests, fixtures and build output are not entry points, except inside a framework's route tree (app/api/test/route.ts).
@@ -564,7 +620,7 @@ function detectStack(root, files) {
     const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
     for (const [dep, label] of JS_FRAMEWORKS) if (deps[dep]) frameworks.add(label);
     for (const [dep, label] of JS_RUNNERS) if (deps[dep]) runners.add(`${label}${inDir(file)}`);
-    if (/node\s(?:\s{0,4}--\S{1,60})*\s{1,4}--test\b/.test(Object.values(pkg.scripts ?? {}).join('\n'))) runners.add(`node --test${inDir(file)}`);
+    if (/\bnode\s[^\n&|;]{0,200}?(?<=\s)--test\b/.test(Object.values(pkg.scripts ?? {}).join('\n'))) runners.add(`node --test${inDir(file)}`);
   }
   for (const file of manifests.filter((name) => PY_MANIFEST.test(name))) {
     const text = (readText(path.join(root, file)) ?? '').toLowerCase();
@@ -1126,20 +1182,30 @@ function computeVerdict(map, findings, policy) {
   return { verdict, exit, blocking, toFix, leads, secrets, flaws, scope: map.scope, coverage: { total, reviewed, ...map.counts } };
 }
 
+// A repository can bring its own rules. When they change the verdict, the verdict itself says so.
+function judge(map, findings, policy) {
+  const result = computeVerdict(map, findings, policy);
+  const usual = computeVerdict(map, findings, DEFAULT_POLICY).verdict;
+  return { ...result, usual: usual === result.verdict ? undefined : usual };
+}
+
+const policyText = (policy) => `proven flaws at ${policy.blockAt.toFixed(1)} or more block, committed secrets ${policy.blockSecrets ? 'block' : 'do not'}, ${policy.minCoverage === 1 ? 'every row reviewed' : `${Math.floor(policy.minCoverage * 1000) / 10}% of rows reviewed`} for a SHIP${policy.failOn === 'any' ? ', and anything to fix blocks' : ''}`;
+
 function verdictLine(result) {
+  const word = `${result.verdict}${result.usual ? ` by this repository's own rules (by the usual rules: ${result.usual})` : ''}`;
   const scope = result.scope ? ` in scope "${result.scope}"` : '';
   const coverage = `${result.coverage.reviewed} of ${plural(result.coverage.total, 'entry point')} reviewed${scope}`;
   if (result.verdict === 'NOT YET') {
     const flaws = result.blocking.filter((f) => f.kind === 'flaw').length;
     const secrets = result.blocking.length - flaws;
     const parts = [flaws ? plural(flaws, 'proven flaw') : '', secrets ? plural(secrets, 'committed secret') : ''].filter(Boolean).join(' and ');
-    return `VERDICT: NOT YET, ${parts} ${result.blocking.length === 1 ? 'blocks' : 'block'} · ${coverage} (exit ${result.exit})`;
+    return `VERDICT: ${word}, ${parts} ${result.blocking.length === 1 ? 'blocks' : 'block'} · ${coverage} (exit ${result.exit})`;
   }
   if (result.verdict === 'INCOMPLETE') {
     const sofar = result.toFix.length ? `nothing proven blocks so far, ${result.toFix.length} to fix` : 'nothing proven blocks so far';
-    return `VERDICT: INCOMPLETE, ${coverage}; ${sofar} (exit ${result.exit})`;
+    return `VERDICT: ${word}, ${coverage}; ${sofar} (exit ${result.exit})`;
   }
-  return `VERDICT: ${result.verdict} · ${coverage} (exit ${result.exit})`;
+  return `VERDICT: ${word} · ${coverage} (exit ${result.exit})`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1309,7 +1375,8 @@ function durationText(root) {
   return minutes >= 1 ? ` The review took about ${plural(minutes, 'minute')}.` : '';
 }
 
-function buildReport(root, map, result) {
+function buildReport(root, map, result, policy) {
+  const own = Object.keys(DEFAULT_POLICY).some((key) => policy[key] !== DEFAULT_POLICY[key]);
   const facts = repoFacts(root);
   const date = new Date().toISOString().slice(0, 10);
   const blockingIds = new Set(result.blocking.map((f) => f.id));
@@ -1348,6 +1415,7 @@ function buildReport(root, map, result) {
 <main>
 <div class="eyebrow">LYBER · Security audit</div>
 <div class="meta">${html(`${facts.name} · ${facts.branch} · ${facts.commit} · ${date}${result.scope ? ` · scope: ${result.scope}` : ''}`)}</div>
+${own ? `<div class="card blocks"><b>This repository brings its own rules</b> (.lyber/policy.json): ${html(policyText(policy))}. The usual rules: ${html(policyText(DEFAULT_POLICY))}. By the usual rules the verdict is ${html(result.usual ?? result.verdict)}.</div>` : ''}
 <h1 class="verdict${notYet ? ' no' : incomplete ? ' open' : ''}"><span>${html(headline)}</span></h1>
 <p class="lede">${html(lede)}</p>
 <div class="stats">${stat(`${result.coverage.reviewed}/${result.coverage.total}`, 'entry points reviewed')}${stat(result.flaws.length, 'proven by a test')}${stat(result.secrets.length, 'committed secrets')}${stat(result.leads.length, 'leads, not proven')}</div>
@@ -1404,29 +1472,43 @@ function normalizeScope(root, value) {
   return rel === '' ? null : rel;
 }
 
+// The names come first: opening every file takes a second in a large repository.
+function needCode(root, files, { scope = null, clear = !scope } = {}) {
+  const own = (file) => isOwnFile(root, file);
+  if (files.some((file) => LANGS[path.extname(file).toLowerCase()] && own(file)) || files.some((file) => own(file) && isCode(root, file))) return;
+  guardLyber(root);
+  if (clear) clearOutputs(root);
+  const hidden = hiddenSource(root);
+  const subs = submodules(root);
+  stop(3, `There is no code to audit ${scope ? `in ${scope}` : 'here'}: of ${plural(files.length, 'file')} git lists, none is a program.${hidden.length ? ` Not read: ${hidden.slice(0, 8).join(', ')}.` : ''}${subs.length ? ` Repositories of their own: ${subs.slice(0, 8).join(', ')}. Audit each inside its own folder.` : ''} Tell the user so, and give no verdict.`);
+}
+
 function cmdStart(root, flags) {
-  const p = ensureLyber(root);
   const facts = repoFacts(root);
   const scope = normalizeScope(root, flags.scope);
   const inScope = (file) => !scope || file === scope || file.startsWith(`${scope}/`);
   const all = repoFiles(root);
   const files = all.filter(inScope);
+  needCode(root, files, { scope });
+  const p = ensureLyber(root);
   const stack = detectStack(root, all);
   const candidates = findCandidates(root, files);
   const sensitive = all.filter((file) => SENSITIVE.test(file) || (SETTINGS_CODE.test(file) && !TOOL_CONFIG.test(file) && !notAnEntryFile(file)));
   const subs = submodules(root);
+  const hidden = hiddenSource(root);
   const map = fs.existsSync(p.map) ? readMap(root) : null;
   const counts = map ? mapCounts(map) : null;
   const sinceLast = map && !flags.full ? changedFiles(root, all) : null;
   const changed = sinceLast ? { ...sinceLast, files: sinceLast.files.filter(inScope) } : null;
   const byKind = candidates.reduce((acc, c) => ({ ...acc, [c.kind]: (acc[c.kind] ?? 0) + 1 }), {});
   writeAtomic(p.candidates, `${JSON.stringify(candidates, null, 2)}\n`);
-  writeAtomic(p.start, `${JSON.stringify({ at: new Date().toISOString(), version: VERSION, repo: facts, scope, files: files.length, stack, candidates: candidates.length, sensitive, submodules: subs, map: counts, changed }, null, 2)}\n`);
+  writeAtomic(p.start, `${JSON.stringify({ at: new Date().toISOString(), version: VERSION, repo: facts, scope, files: files.length, stack, candidates: candidates.length, sensitive, submodules: subs, hidden, map: counts, changed }, null, 2)}\n`);
   fs.rmSync(p.events, { force: true });
   addEvent(root, { kind: 'start', files: files.length, candidates: candidates.length, of: counts?.rows ?? 0, reviewed: counts?.statused ?? 0 });
 
   const languages = stack.languages.slice(0, 4).map((l) => `${l.name} ${l.count}`).join(', ') || 'no source files recognized';
   const out = ['LYBER AUDIT · start', `repository  ${facts.name} (${facts.branch}, ${facts.commit})`];
+  if (path.relative(root, realOr(process.cwd()))) out.push(`folder      you are in a subfolder: the audit covers the whole repository, and .lyber/ is at its top, ${root}`);
   if (scope) out.push(`scope       ${scope}: write "Scope: ${scope}" above the map's table, and list only entry points in it`);
   out.push(
     `files       ${files.length}${scope ? ` in scope, ${all.length} in all` : ''} (${languages})`,
@@ -1438,7 +1520,8 @@ function cmdStart(root, flags) {
     ? `read with show  ${sensitive.slice(0, 8).join(', ')}${sensitive.length > 8 ? `, and ${sensitive.length - 8} more in .lyber/out/start.json` : ''}`
     : 'read with show  none named here; read every settings, config and environment file with show anyway');
   if (subs.length) out.push(`submodules  ${plural(subs.length, 'submodule')} not read (${subs.slice(0, 4).join(', ')}): audit each inside its own folder`);
-  if (counts) out.push(`map         ${plural(counts.rows, 'row')} from the last run: ${counts.statused} with a status, ${counts.notReviewed} not reviewed, ${counts.open} with none yet. The counts are restored.`);
+  if (hidden.length) out.push(`not read    ${plural(hidden.length, 'source file')} that .gitignore leaves out or .lyber holds (${hidden.slice(0, 8).join(', ')}${hidden.length > 8 ? `, and ${hidden.length - 8} more in .lyber/out/start.json` : ''}): see whether the code uses them, and name them to the user`);
+  if (counts) out.push(`map         ${plural(counts.rows, 'row')} from the last run: ${counts.statused} with a status, ${counts.notReviewed} not reviewed, ${counts.open} with none yet. The counts are restored. If that was not the user's own audit, its statuses prove nothing: run start --full.`);
   let run = 'First run: the whole repository.';
   if (map && flags.full) run = 'A map exists, and --full asks for the whole repository again.';
   else if (changed) run = `A map exists. Review the rows with no status and the not reviewed rows, then what changed since ${changed.base} (${plural(changed.files.length, 'file')}) and the entry points that reach it.`;
@@ -1517,8 +1600,8 @@ function cmdShow(root, flags, args) {
   }
   const width = String(to).length;
   const body = all.slice(from - 1, to).map((line, i) => `${String(from + i).padStart(width)}  ${line}`).join('\n');
-  say(body);
-  console.error(clean(masked.count ? `show: ${plural(masked.count, 'value')} masked in ${relReal}.` : `show: nothing to mask in ${relReal}.`));
+  say(listed(root).has(relReal) ? body.replaceAll(MASK, SAMPLE_FILE.test(relReal) ? MASK_MAYBE : MASK_REPORT) : body);
+  console.error(oneLine(masked.count ? `show: ${plural(masked.count, 'value')} masked in ${relReal}.` : `show: nothing to mask in ${relReal}.`));
   return 0;
 }
 
@@ -1581,31 +1664,30 @@ function cmdVerdict(root, { quiet = false } = {}) {
     return { code: 64 };
   }
   ensureLyber(root);
-  const result = computeVerdict(g.map, g.findings, g.policy.policy);
+  const result = judge(g.map, g.findings, g.policy.policy);
   const facts = repoFacts(root);
   const slim = (f) => ({ id: f.id, kind: f.kind, status: f.status, title: f.title, where: f.where, score: f.score, cwe: f.cwe, proofTest: f.proofTest, fix: f.fix });
   writeAtomic(paths(root).verdict, `${JSON.stringify({
-    verdict: result.verdict, exit: result.exit, at: new Date().toISOString(), repo: facts, scope: result.scope ?? null,
+    verdict: result.verdict, usualVerdict: result.usual, exit: result.exit, at: new Date().toISOString(), repo: facts, scope: result.scope ?? null,
     policy: { ...g.policy.policy, source: g.policy.source }, coverage: result.coverage,
     blocking: result.blocking.map(slim), toFix: result.toFix.map(slim), leads: result.leads.map(slim),
   }, null, 2)}\n`);
   addEvent(root, { kind: 'verdict', verdict: result.verdict });
-  const policy = g.policy.policy;
   const lines = [
     ...summary(g.map, g.findings),
-    `policy    ${g.policy.source}: proven flaws at ${policy.blockAt.toFixed(1)} or more block${policy.blockSecrets ? ', committed secrets block' : ''}, ${policy.minCoverage === 1 ? 'every row reviewed' : `${Math.round(policy.minCoverage * 100)}% of rows reviewed`} for a SHIP${policy.failOn === 'any' ? ', and anything to fix blocks' : ''}`,
+    `policy    ${g.policy.source}: ${policyText(g.policy.policy)}`,
     ...result.blocking.map((f) => `  blocks  ${f.kind === 'secret' ? `committed ${f.secretKind}` : `${f.score.toFixed(1)} ${f.title}`} (${f.where})`),
     ...result.toFix.map((f) => `  to fix  ${f.kind === 'secret' ? `committed ${f.secretKind}` : `${f.score.toFixed(1)} ${f.title}`} (${f.where})`),
     verdictLine(result),
   ];
   if (!quiet) say(lines);
-  return { code: result.exit, result, map: g.map, lines };
+  return { code: result.exit, result, map: g.map, policy: g.policy.policy, lines };
 }
 
 function cmdReport(root) {
   const outcome = cmdVerdict(root, { quiet: true });
   if (outcome.code === 64) return 64;
-  writeAtomic(paths(root).report, buildReport(root, outcome.map, outcome.result));
+  writeAtomic(paths(root).report, buildReport(root, outcome.map, outcome.result, outcome.policy));
   // The next run compares with this commit, so it reviews what changed since this audit.
   const head = git(root, ['rev-parse', 'HEAD'], { allowFail: true })?.trim();
   if (head && /^[0-9a-f]{40}$/.test(head)) {
@@ -1650,6 +1732,7 @@ function main(argv) {
   }
   const flags = flagsFor(command, args);
   const root = repoRoot();
+  if (['check', 'write', 'verdict', 'report'].includes(command)) needCode(root, repoNames(root), { clear: command !== 'check' }); // start asks for its scope
   switch (command) {
     case 'start': return cmdStart(root, flags);
     case 'progress': return cmdProgress(root, flags);
@@ -1665,10 +1748,10 @@ try {
   process.exitCode = main(process.argv.slice(2));
 } catch (error) {
   if (error instanceof Stop) {
-    console.error(clean(error.message));
+    console.error(oneLine(error.message));
     process.exitCode = error.code;
   } else {
-    console.error(clean(`lyber-audit: ${error?.message ?? error}`));
+    console.error(oneLine(`lyber-audit: ${error?.message ?? error}`));
     process.exitCode = 3;
   }
 }

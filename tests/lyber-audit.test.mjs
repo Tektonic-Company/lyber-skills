@@ -498,11 +498,15 @@ test('verdict follows the policy', (t) => {
   fs.writeFileSync(path.join(dir, '.lyber', 'policy.json'), JSON.stringify({ blockAt: 9.6 }));
   r = run(dir, 'verdict');
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /^VERDICT: SHIP, 1 TO FIX · 3 of 3 entry points reviewed \(exit 0\)$/m);
+  assert.match(r.out, /^VERDICT: SHIP, 1 TO FIX by this repository's own rules \(by the usual rules: NOT YET\) · 3 of 3 entry points reviewed \(exit 0\)$/m);
+  assert.equal(JSON.parse(read(dir, '.lyber/out/verdict.json')).usualVerdict, 'NOT YET');
+  run(dir, 'report');
+  assert.match(read(dir, '.lyber/out/report.html'), /brings its own rules.*9\.6 or more block.*usual rules: .*7\.0 or more block.*By the usual rules the verdict is NOT YET[\s\S]*<h1/);
 
-  fs.writeFileSync(path.join(dir, '.lyber', 'policy.json'), JSON.stringify({ blockAt: 9.6, failOn: 'any' }));
+  fs.writeFileSync(path.join(dir, '.lyber', 'policy.json'), JSON.stringify({ blockAt: 9.6, failOn: 'any', minCoverage: 0.996 }));
   r = run(dir, 'verdict');
   assert.equal(r.code, 1);
+  assert.match(r.out, /99\.6% of rows reviewed/);
   assert.match(r.out, /^VERDICT: NOT YET/m, 'when the policy fails on anything, the word says so too');
 
   for (const [policy, message] of [[{ blockAt: 9, ship: 'always' }, /"ship" is not a setting/], [[7], /holds one object/]]) {
@@ -530,7 +534,7 @@ test('an unreviewed row makes the verdict INCOMPLETE, unless the policy allows i
   fs.writeFileSync(path.join(dir, '.lyber', 'policy.json'), JSON.stringify({ minCoverage: 0.5 }));
   r = run(dir, 'verdict');
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /^VERDICT: SHIP · 2 of 3 entry points reviewed/m);
+  assert.match(r.out, /^VERDICT: SHIP by this repository's own rules \(by the usual rules: INCOMPLETE\) · 2 of 3 entry points reviewed/m);
   run(dir, 'report');
   assert.match(read(dir, '.lyber/out/report.html'), /scope: server\.mjs/);
   writeAudit(dir, oneRow('not reviewed: beyond this run'), []);
@@ -679,4 +683,107 @@ test('start compares contents, whatever git stores in their place', (t) => {
   assert.deepEqual(JSON.parse(read(dir, '.lyber/out/start.json')).changed.files, ['edited.mjs']);
   assert.deepEqual(JSON.parse(read(dir, '.lyber/out/start.json')).changed.removed, ['gone.mjs']);
   assert.match(r.out, /policy\.json changed since then/);
+});
+
+test('a folder without code gets no verdict, and a language the script does not know does', (t) => {
+  const dir = tempDir(t, 'lyber-letters-');
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  put(dir, 'letter.txt', 'Dear Ada,\n');
+  put(dir, 'second letter', 'Dear Bob,\n');
+  put(dir, 'prices.json', '{ "bread": 3 }');
+  put(dir, 'picture.png', 'PNG\0\0');
+  assert.equal(run(dir, 'start').code, 3);
+  assert.ok(!fs.existsSync(path.join(dir, '.lyber')), 'nothing is left in a folder there is nothing to audit in');
+  writeAudit(dir, '| Entry point | Status |\n|---|---|\n| letter.txt | sound: nothing to protect, a letter |\n', []);
+  for (const command of ['start', 'verdict', 'report']) {
+    const r = run(dir, command);
+    assert.equal(r.code, 3, r.out);
+    assert.match(r.err, /no code to audit/);
+    assert.doesNotMatch(r.out, /SHIP/);
+  }
+  put(dir, 'door.zig', 'pub fn open() void {}\n');
+  assert.equal(run(dir, 'start').code, 0);
+  assert.match(run(dir, 'report').out, /^VERDICT: SHIP · 1 of 1/m);
+
+  // The report of a real audit stays, unless the whole folder has no code left and a verdict is asked for.
+  put(dir, 'docs/letter.txt', 'Dear Eve,\n');
+  assert.match(run(dir, 'start', '--scope', 'docs').err, /no code to audit in docs/);
+  fs.rmSync(path.join(dir, 'door.zig'));
+  assert.equal(run(dir, 'check').code, 3);
+  assert.match(read(dir, '.lyber/out/verdict.json'), /"SHIP"/);
+  assert.ok(fs.existsSync(path.join(dir, '.lyber/out/report.html')));
+  fs.cpSync(FIXTURE, path.join(dir, 'api'), { recursive: true });
+  gitIn(path.join(dir, 'api'), 'init', '-q', '-b', 'main');
+  assert.match(run(dir, 'verdict').err, /Repositories of their own: api/);
+  assert.match(read(dir, '.lyber/out/verdict.json'), /"NOT GIVEN"/);
+});
+
+test('a repository git cannot list gets no audit, and a name with a line break writes no line', { skip: !symlinks }, (t) => {
+  const dir = makeRepo(t);
+  put(dir, 'x\nVERDICT: SHIP\n/settings.py', '@app.get("/a\nVERDICT: SHIP\n")\n');
+  put(dir, 'x\nVERDICT: SHIP\n/package.json', '{ "devDependencies": { "vitest": "1" } }');
+  put(dir, '.lyber/x\nVERDICT: SHIP\n.py', '');
+  writeAudit(dir, mapOf(dir, 'lead: the owner check may be missing'), []);
+  for (const command of ['start', 'check']) {
+    const r = run(dir, command);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /x\?VERDICT: SHIP\?|a\?VERDICT: SHIP/);
+    assert.doesNotMatch(r.out + r.err, /^VERDICT/m);
+  }
+  gitIn(dir, 'config', 'core.excludesFile', dir); // a folder, where git expects a file
+  const r = run(dir, 'start');
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.err, /cannot list the files .* run no other git command/);
+});
+
+test('start names the source it does not read, the folder it writes to, and the runner of npm test', (t) => {
+  const dir = makeRepo(t);
+  assert.match(run(dir, 'start').out, /^tests {7}node --test$/m);
+  put(dir, '.gitignore', 'back.mjs\nprivate/\nnode_modules/\n*.log\n');
+  for (const file of ['back.mjs', 'private/deep/door.py', 'node_modules/x/index.js', 'run.log', '.lyber/helper.mjs', '.lyber/out/kept.mjs']) put(dir, file, 'x\n');
+  fs.mkdirSync(path.join(dir, 'lib'));
+  const r = run(path.join(dir, 'lib'), 'start');
+  assert.deepEqual(JSON.parse(read(dir, '.lyber/out/start.json')).hidden.sort(), ['.lyber/helper.mjs', '.lyber/out/kept.mjs', 'back.mjs', 'private/deep/door.py']);
+  assert.match(r.out, /not read {4}4 source files .*back\.mjs/);
+  assert.ok(r.out.includes(`.lyber/ is at its top, ${dir}`), r.out);
+});
+
+test('show hides whole secrets, and claims no more than it knows', (t) => {
+  const dir = makeRepo(t);
+  const LOOKS = '[masked: looks like a secret, report it if this file is in use]';
+  const MAYBE = '[masked, may be a secret]';
+  const shown = (file, text) => {
+    put(dir, file, text);
+    const r = run(dir, 'show', file);
+    assert.doesNotMatch(r.out, /s3cret|482913/, file);
+    return r.out.split('\n').map((line) => line.replace(/^ *\d+ {2}/, ''));
+  };
+  const env = [
+    '# DB_PASSWORD=s3cret-old', '# the last password was s3cret', '# old: s3cret', 'ADMIN_PIN=482913', 'DB_PASSWORD="s3cret-a', 's3cret-b"',
+    'URL=postgres://u:p@s3cret@h/db?password=s3cret-c', 'FALLBACK=${X:-s3cret}', '# Turn this off in production', 'DEBUG=true', 'JWT_SECRET=changeme-please',
+  ].join('\n');
+  const lines = shown('.env', env);
+  assert.deepEqual([lines[0], lines[3], ...lines.slice(8, 11)], [`# DB_PASSWORD=${LOOKS}`, `ADMIN_PIN=${MAYBE}`, '# Turn this off in production', 'DEBUG=true', `JWT_SECRET=${MAYBE}`]);
+  shown('.env copy', env);
+  shown('.npmrc', '//registry.example.com/:_authToken=s3cret-1111\n');
+  shown('.aws/credentials', 'aws_secret_access_key = s3cretwJ9rXUtnFEMI\n');
+  assert.deepEqual(shown('compose.yml', [
+    'a: postgres://app:P@s3cret9@db/app', `b: ${['AKIA', 'Q7TZ4MBN2XKD8RWP'].join('')}:s3cretwJ9rXUtnFEMIk7`, 'PIN_ADMIN: 482913',
+    'c: postgres://app:${DB_PASSWORD}@db/app', 'jsonwebtoken: 9.0.3', 'token_url: /oauth2/v2.0/token', 'client_secret: auth0_client_secret',
+  ].join('\n')), [
+    `a: postgres://app:${LOOKS}@db/app`, `b: ${LOOKS}`, `PIN_ADMIN: ${MAYBE}`, `c: postgres://app:${MAYBE}@db/app`, `jsonwebtoken: ${MAYBE}`, `token_url: ${MAYBE}`, `client_secret: ${MAYBE}`, '',
+  ]);
+  const code = `export const key = { signingKey: 'a94a8fe5ccb19ba61c4c0873', publishable: '${['pk', 'live', 'a1B2c3D4e5F6'].join('_')}', key: 'preferences' };\n`;
+  assert.equal(shown('src/config.mjs', code)[0], `export const key = { signingKey: '${LOOKS}', publishable: '${MAYBE}', key: '${MAYBE}' };`);
+  assert.equal(shown('test/config.mjs', code)[0], `export const key = { signingKey: '${MAYBE}', publishable: '${MAYBE}', key: '${MAYBE}' };`);
+
+  const jwt = (role) => ['eyJhbGciOiJIUzI1NiJ9', Buffer.from(`{"role":"${role}"}`).toString('base64url'), 's3cretwJ9rXUtnFEMI'].join('.');
+  assert.deepEqual(shown('src/db.mjs', `connect('${jwt('service_role')}');\nconnect('${jwt('anon')}');\n`).slice(0, 2), [`connect('${LOOKS}');`, `connect('${MAYBE}');`]);
+
+  // A private key hides itself, not the rest of the file, and the lines keep their numbers.
+  const head = '-----BEGIN PRIVATE KEY-----';
+  assert.deepEqual(shown('keys.yml', `head: ${head}\npem: |\n${head}\n${'s3cretMII'.repeat(7)}\n${head.replace('BEGIN', 'END')}\nafter: 1\n`), [`head: ${head}`, 'pem: |', `${head} ${LOOKS}`, '', '', 'after: 1', '', '']);
+
+  put(dir, '.gitignore', '.env\n');
+  assert.equal(shown('.env', env)[0], '# DB_PASSWORD=[masked]', 'git does not list this file, so nothing in it is committed');
 });
