@@ -1,10 +1,13 @@
 # Proof tests
 
-Three rules, whatever the stack:
+Six rules, whatever the stack:
 
 - **The suite stays green while the flaw is open.** Give each proof the framework's expected-failure marker, or skip it unless `LYBER_RAW=1` is set.
 - **You watched it fail for its reason.** Run it once bare: `LYBER_RAW=1`, or the framework's own flag (`--runxfail` for pytest). Read the message: it is your assertion, not an import error or a missing fixture.
 - **It touches nothing outside.** A proof calls no deployed system and uses no real credentials or real personal data. It writes only inside the repository, or in a temporary folder it removes.
+- **It passes after any right repair.** Assert only what must hold then: the balance is not below zero, the flag is not set, nothing was sent there. A repair may refuse the attack, or answer 200 and ignore it, so never assert the attack's status or that it got through.
+- **It always ends.** Of two requests at once, a repair may refuse one before it reaches your stand-in. Let the stand-in wait 50 ms, never for the second request.
+- **It needs no real server.** For an address the caller picks, a made-up `fetch` that notes each address is the proof: the flaw is that the code asks at all. What production's network can reach is no reason for a lead.
 
 Put both commands at the top of each proof file, run from the repository root: the marked run and the bare one. The developer who fixes the flaw uses them. Write each proof file whole, in one go: `sed -i` differs between macOS and Linux.
 
@@ -12,11 +15,11 @@ Put both commands at the top of each proof file, run from the repository root: t
 
 **Most marks accept any error.** Vitest, Jest, unittest and RSpec count a broken import or a typo as the expected failure. The `node:test` wrapper below and pytest's `raises=AssertionError` count only a failed assertion. With the others, run the bare command again whenever the code around the proof changes.
 
-**Where proofs go.** Next to the repository's tests, in a `security` folder (`tests/security/`, `test/security/`, `__tests__/security/`), or with the repository's own naming: `test_security_*.py`, `*.security.test.ts`, `*_security_test.go`, `*_security_spec.rb`. Then check that the suite's command finds the file. When the command names its files one by one, the proofs never run in CI, and no fix can turn the suite red. Do not change the command: give the user, in the report, the one-line change that adds the proofs, and the command that runs them now.
+**Where proofs go.** Next to the repository's tests, in a `security` folder (`tests/security/`, `test/security/`, `__tests__/security/`), or with the repository's own naming: `test_security_*.py`, `*.security.test.ts`, `*_security_test.go`, `*_security_spec.rb`. Then check that the suite's command finds the file. When it names its files one by one, leave it alone: the report gives the one-line change that adds the proofs, and the command that runs them now.
 
 **Nothing new in the project.** Add no dependency to a manifest, and change no config file. With no runner in the repository, use one that needs no install: `node --test`, Python's `unittest`, `go test`. A pinned runner is a download, so it needs the user's yes ([SKILL.md](SKILL.md)). Pin an exact version, such as `npx --yes vitest@<exact version> run <file>`, and put that command in the file's header comment.
 
-**Run the app in-process,** through its test client, with no port. Stop any server or container you start before the report.
+**Run the app in-process,** through its test client, with no port.
 
 ## JavaScript and TypeScript
 
@@ -171,4 +174,4 @@ RSpec: make the first line of the example `pending("lyber-audit: open finding") 
 
 ## Before the first proof
 
-Run the suite once before your first proof, when the rules in [SKILL.md](SKILL.md) allow it. Tests that fail before you add anything belong to the repository. List them under `Baseline:` in the map, and in the report. When the rules do not allow a run, write `Baseline: suite not run, <why>`. Then run only your proof files.
+Run the suite once, when the rules in [SKILL.md](SKILL.md) allow it. What fails already goes under `Baseline:` in the map and the report. When they do not, write `Baseline: suite not run, <why>` and run only your proof files.

@@ -29,7 +29,7 @@ The run writes `.lyber/` in the audited repository. `.lyber/audit/` holds the ma
 | `SHIP, N TO FIX` | Only proven flaws below `blockAt` | 0, or 1 with `"failOn": "any"` |
 | `SHIP` | Nothing proven, and enough entry points reviewed (all of them, by default) | 0 |
 
-The policy is `.lyber/policy.json` in the audited repository; `SKILL.md` lists its defaults. In CI, `node <skill>/scripts/lyber-audit.mjs verdict` rereads the committed map and findings. It gates on the last audit, not on new code.
+The policy is `.lyber/policy.json` in the audited repository; `SKILL.md` lists its defaults. When its own rules change the verdict, the `VERDICT:` line and the report page say so. In CI, `node <skill>/scripts/lyber-audit.mjs verdict` rereads the committed map and findings. It gates on the last audit, not on new code.
 
 ## Layout
 
