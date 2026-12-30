@@ -102,17 +102,15 @@ Then two quick passes, adapted from Cloudflare's method:
 
 ## 3. Prove each flaw
 
-A lead becomes `reproduced` when a test shows it. While you work on a row you suspect, its status is `lead:`. When its proof fails for its reason, change it to `reproduced:` and run `progress --flaw`. When you give up proving it, it stays `lead:`: run `progress --lead`. The sentence you give `--flaw` is the finding's title (step 4): who can do what, to whom.
+A lead becomes `reproduced` when a test shows it. While you work on a row you suspect, its status is `lead:`. When its proof fails for its reason, change it to `reproduced:` and run `progress --flaw`. When you give up proving it, it stays `lead:`: run `progress --lead`.
 
 1. Write the test in the repository's own framework and folder ([proofs.md](proofs.md)), named after the rule it checks: `security: a member cannot read another workspace's invoice`.
 2. It calls the real handler through the real middleware, the way a request arrives. It stands in only for what is outside the code: the network, the clock, a model, a payment provider, a mailer, and the database when the rule does not live there (with a stand-in that applies the filters it gets). When the real chain cannot be built without a service the repository's own tests also leave out, enter at the closest layer those tests use. Say so in `protection`.
-3. It asserts the rule itself, so whichever correct fix lands, the test passes: the action is refused and its effect never happens. The other user's data is unchanged and not in the answer; no call leaves for an internal address. Never assert one exact status code: a fix may answer 403, 404 or 502.
+3. It asserts the rule itself, so whichever correct fix lands, the test passes: the attack's effect never happens. The other user's data is unchanged and not in the answer; no call leaves for an internal address. Assert no status for the attack: a fix may answer 403, 404 or 502, or 200 and ignore it.
 4. It holds a control: the same call without the attack does what the rules allow (the owner reads their own note, the plain request is refused by the policy). Without one, a test can fail for the wrong reason, such as a setup that refuses everything.
 5. Run it alone and bare: `LYBER_RAW=1`, or the framework's own flag (`--runxfail` for pytest). It must fail, and the failure must be your assertion. A failure in an import or a fixture proves nothing: fix the test. Two tries without a clean failure, and it stays a lead.
 6. Add the framework's expected-failure mark, which keeps the suite passing while the flaw is open. Then run the suite, if [SKILL.md](SKILL.md)'s rules allow it: it passes as before. Tests that already failed go under `Baseline:` in the map.
 7. Run `progress --flaw "<what someone can do, and to whom>" --where <path:line>`. Use the finding's title as that sentence.
-
-A proof calls no deployed system and uses no real credentials or real personal data. It writes only inside the repository, or in a temporary folder it removes.
 
 ## 4. Write the findings
 
@@ -164,7 +162,7 @@ A reproduced flaw also has:
 
 A lead also has `message`, `missing` (the single fact you could not establish) and `settle` (what would decide it). At most five; the rest stay as `lead` rows in the map.
 
-A committed secret is `"kind": "secret"` with `secretKind`, which names it. Never its value. It may leave out `status` and `cwe`: they default to `reproduced` and 798. Its map row says `reproduced: <kind> committed at <path:line>`.
+A committed secret is `"kind": "secret"` with `secretKind`, which names it. Never its value. It may leave out `status` and `cwe`: they default to `reproduced` and 798. Its map row says `reproduced: <kind> committed at <path:line>`. When `show` says `may be a secret`, see what uses it: it is one if a running system would accept it.
 
 **The score.** `gets` is the highest row the test shows. `who` is the column: `conditional` wins over the other two.
 
